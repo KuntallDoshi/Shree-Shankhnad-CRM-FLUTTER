@@ -1,0 +1,1157 @@
+import 'package:flutter/material.dart';
+
+import '../api_client.dart';
+
+const _navy = Color(0xFF10223D);
+const _gold = Color(0xFFD9A441);
+const _ink = Color(0xFF1D2939);
+const _muted = Color(0xFF667085);
+const _line = Color(0xFFE4E7EC);
+
+class ReportScreenSpec {
+  const ReportScreenSpec({
+    required this.keyName,
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.columns,
+    this.aliases = const [],
+    this.dateFilter = false,
+    this.projectFilter = false,
+    this.agentFilter = false,
+    this.customerFilter = false,
+    this.statusFilter = false,
+  });
+
+  final String keyName;
+  final String title;
+  final String description;
+  final IconData icon;
+  final Map<String, String> columns;
+  final List<String> aliases;
+  final bool dateFilter;
+  final bool projectFilter;
+  final bool agentFilter;
+  final bool customerFilter;
+  final bool statusFilter;
+}
+
+const reportScreenSpecs = <ReportScreenSpec>[
+  ReportScreenSpec(
+    keyName: 'agents',
+    title: 'Agent List',
+    description: 'Agent ID, contact, rank, sponsor and current balance.',
+    icon: Icons.groups_rounded,
+    statusFilter: true,
+    columns: {
+      'id': 'ID',
+      'name': 'Agent Name',
+      'phone': 'Mobile',
+      'rank': 'Rank',
+      'sponsor': 'Sponsor',
+      'balance': 'Balance',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'receipts',
+    title: 'Print Receipt',
+    description: 'Search and export customer payment receipts.',
+    icon: Icons.receipt_long_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'receiptNo': 'Receipt',
+      'date': 'Date',
+      'project': 'Project',
+      'booking': 'Account ID',
+      'customer': 'Customer',
+      'agentId': 'Agent',
+      'amount': 'Amount',
+      'mode': 'Pay Via',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'allotments',
+    title: 'Print Allotment',
+    aliases: ['Print Allotment Letter'],
+    description: 'Allotted plots, customer, agent, value and paid position.',
+    icon: Icons.description_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'bookingNo': 'Account ID',
+      'bookedAt': 'Booking Date',
+      'project': 'Project',
+      'plot': 'Plot',
+      'customer': 'Customer',
+      'agent': 'Agent',
+      'plotValue': 'Plot Value',
+      'paidAmount': 'Paid',
+      'balance': 'Balance',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'balance-transactions',
+    title: 'Balance Transactions',
+    description: 'Agent balance corrections and adjustment history.',
+    icon: Icons.account_balance_wallet_rounded,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'agentId': 'Agent ID',
+      'agent': 'Agent',
+      'correction': 'Correction',
+      'amount': 'Amount',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'daily',
+    title: 'Daily Report',
+    description: 'Date-wise collections, expenses and office cash activity.',
+    icon: Icons.today_rounded,
+    dateFilter: true,
+    statusFilter: true,
+    columns: {
+      'date': 'Date',
+      'type': 'Transaction',
+      'reference': 'Reference',
+      'party': 'Party / Particulars',
+      'user': 'User',
+      'amount': 'Amount',
+      'mode': 'Mode',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'fund-requests',
+    title: 'Fund Requests',
+    description: 'Requested and approved user fund transfers.',
+    icon: Icons.send_rounded,
+    dateFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'ID',
+      'date': 'Date',
+      'from': 'Requested By',
+      'amount': 'Requested',
+      'approvedAmount': 'Approved',
+      'approvedAt': 'Approved On',
+      'transactionNo': 'Transaction No.',
+      'approver': 'Approver',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'collections',
+    title: 'Collection Report',
+    description: 'Date-wise collection report matching the legacy CRM.',
+    icon: Icons.analytics_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'date': 'Date',
+      'agentId': 'Agent',
+      'project': 'Project',
+      'booking': 'Account ID',
+      'customer': 'Customer',
+      'amount': 'Amount',
+      'mode': 'Pay Via',
+      'paidOn': 'Paid On',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'plot-business',
+    title: 'Plot Business',
+    description: 'Project and agent-wise plot booking business.',
+    icon: Icons.query_stats_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'bookedAt': 'Date',
+      'agentId': 'Agent ID',
+      'agent': 'Agent',
+      'project': 'Project',
+      'bookingNo': 'Account ID',
+      'customer': 'Customer',
+      'plot': 'Plot',
+      'plotValue': 'Value',
+      'paidAmount': 'Paid',
+      'balance': 'Balance',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'development-receipts',
+    title: 'Print Dev. Receipts',
+    aliases: ['Development Receipt Report', 'Development Charge Report'],
+    description: 'Development receipts with period and payment reference.',
+    icon: Icons.construction_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    columns: {
+      'receiptNo': 'Receipt',
+      'date': 'Date',
+      'project': 'Project',
+      'booking': 'Account ID',
+      'customer': 'Customer',
+      'agent': 'Agent',
+      'periodFrom': 'Period From',
+      'periodTo': 'Period To',
+      'amount': 'Amount',
+      'mode': 'Mode',
+      'transactionNo': 'Transaction No.',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'pending-balances',
+    title: 'Pending Balances',
+    description: 'Agents with non-zero current wallet balances.',
+    icon: Icons.pending_actions_rounded,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'Agent ID',
+      'name': 'Agent Name',
+      'phone': 'Mobile',
+      'rank': 'Rank',
+      'balance': 'Balance',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'kyc',
+    title: 'KYC List',
+    description: 'Agent PAN, Aadhaar and bank KYC status.',
+    icon: Icons.fact_check_rounded,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'Agent ID',
+      'name': 'Agent Name',
+      'phone': 'Mobile',
+      'pan': 'PAN',
+      'aadhar': 'Aadhaar',
+      'bankAccount': 'Bank Account',
+      'ifsc': 'IFSC',
+      'kyc': 'KYC',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'cash-submitted',
+    title: 'Cash Submitted',
+    description: 'Office cash submissions by staff and agents.',
+    icon: Icons.business_center_rounded,
+    dateFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'ID',
+      'date': 'Date',
+      'user': 'Submitted By',
+      'particulars': 'Particulars',
+      'amount': 'Amount',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'file-charges',
+    title: 'File Charges Report',
+    description: 'Agent registration and kit charges.',
+    icon: Icons.folder_copy_rounded,
+    dateFilter: true,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'Agent ID',
+      'name': 'Agent Name',
+      'joinedAt': 'Date',
+      'registrationFees': 'Registration',
+      'kitAmount': 'Kit Amount',
+      'total': 'Total',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'commissions',
+    title: 'Commission Statement',
+    description: 'Agent commission, TDS and net payable statement.',
+    icon: Icons.workspace_premium_rounded,
+    dateFilter: true,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'calculatedAt': 'Date',
+      'agentId': 'Agent ID',
+      'agent': 'Agent',
+      'bookingId': 'Booking',
+      'rank': 'Rank',
+      'baseAmount': 'Base',
+      'percentage': 'Rate %',
+      'commission': 'Commission',
+      'tdsAmount': 'TDS',
+      'netAmount': 'Net',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'cash-received',
+    title: 'Cash Received Report',
+    description: 'Office cash received entries and staff references.',
+    icon: Icons.price_check_rounded,
+    dateFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'ID',
+      'date': 'Date',
+      'user': 'Received By',
+      'particulars': 'Particulars',
+      'amount': 'Amount',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'income-entries',
+    title: 'Income Entry Report',
+    aliases: ['Income Report', 'Income Entry and Report'],
+    description: 'Office income entries with date filters and export.',
+    icon: Icons.savings_rounded,
+    dateFilter: true,
+    statusFilter: true,
+    columns: {
+      'receiptNo': 'Receipt',
+      'date': 'Date',
+      'particulars': 'Particulars',
+      'receivedFrom': 'Received From',
+      'user': 'Received By',
+      'amount': 'Amount',
+      'mode': 'Mode',
+      'transactionNo': 'Transaction No.',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'customers',
+    title: 'Customer Report',
+    aliases: ['Customer List'],
+    description: 'Customer contact, assignment, project and KYC information.',
+    icon: Icons.people_alt_rounded,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'Customer ID',
+      'name': 'Customer Name',
+      'phone': 'Mobile 1',
+      'alternatePhone': 'Mobile 2',
+      'email': 'Email',
+      'agent': 'Agent',
+      'project': 'Project',
+      'city': 'City',
+      'state': 'State',
+      'kyc': 'KYC',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'rewards',
+    title: 'Check Rewards',
+    description: 'Rank and level reward targets.',
+    icon: Icons.emoji_events_rounded,
+    statusFilter: true,
+    columns: {
+      'rank': 'Rank',
+      'level': 'Level',
+      'metric': 'Metric',
+      'threshold': 'Target',
+      'reward': 'Reward',
+      'allowedPercentage': 'Allowed %',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'dues-customers',
+    title: 'Customer Due Report',
+    aliases: ['Dues Customer List'],
+    description: 'Customers with outstanding plot instalments.',
+    icon: Icons.warning_amber_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'bookingNo': 'Account ID',
+      'nextInstallmentDate': 'Due Date',
+      'customer': 'Customer',
+      'customerPhone': 'Mobile',
+      'agent': 'Agent',
+      'project': 'Project',
+      'plot': 'Plot',
+      'plotValue': 'Value',
+      'paidAmount': 'Paid',
+      'balance': 'Due',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'maintenance-receipts',
+    title: 'Print Maint. Receipt',
+    aliases: ['Maintenance Receipt Report', 'Maintenance Receipt'],
+    description: 'Maintenance receipts with coverage period.',
+    icon: Icons.home_repair_service_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    columns: {
+      'receiptNo': 'Receipt',
+      'date': 'Date',
+      'project': 'Project',
+      'booking': 'Account ID',
+      'customer': 'Customer',
+      'agent': 'Agent',
+      'periodFrom': 'Period From',
+      'periodTo': 'Period To',
+      'amount': 'Amount',
+      'mode': 'Mode',
+      'transactionNo': 'Transaction No.',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'balance-used',
+    title: 'Balance Use Report',
+    description: 'Transferred and approved balance usage.',
+    icon: Icons.account_balance_rounded,
+    dateFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'ID',
+      'date': 'Date',
+      'from': 'User',
+      'amount': 'Requested',
+      'approvedAmount': 'Approved',
+      'balanceUsed': 'Used',
+      'transactionNo': 'Transaction No.',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'pending-amounts',
+    title: 'Pending Amount Report',
+    aliases: ['Pending Amounts'],
+    description: 'Booking-level pending and paid amount history.',
+    icon: Icons.schedule_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'date': 'Date',
+      'booking': 'Account ID',
+      'customer': 'Customer',
+      'agent': 'Agent',
+      'project': 'Project',
+      'actualAmount': 'Actual Amount',
+      'paidAmount': 'Paid',
+      'balance': 'Pending',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'withdrawals',
+    title: 'Withdrawals',
+    description: 'Agent withdrawal request and settlement report.',
+    icon: Icons.currency_rupee_rounded,
+    dateFilter: true,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'ID',
+      'requestDate': 'Request Date',
+      'agentId': 'Agent ID',
+      'agent': 'Agent',
+      'requestedAmount': 'Requested',
+      'requestMode': 'Mode',
+      'approvedAmount': 'Approved',
+      'approvedAt': 'Paid On',
+      'transactionNo': 'Transaction No.',
+      'status': 'Status',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'project-dues',
+    title: 'Project wise Dues',
+    description: 'Outstanding customer balances grouped by project.',
+    icon: Icons.domain_rounded,
+    dateFilter: true,
+    projectFilter: true,
+    agentFilter: true,
+    customerFilter: true,
+    statusFilter: true,
+    columns: {
+      'project': 'Project',
+      'bookingNo': 'Account ID',
+      'customer': 'Customer',
+      'agent': 'Agent',
+      'plot': 'Plot',
+      'plotValue': 'Value',
+      'paidAmount': 'Paid',
+      'balance': 'Due',
+      'nextInstallmentDate': 'Next Due',
+    },
+  ),
+  ReportScreenSpec(
+    keyName: 'tds-payments',
+    title: 'TDS Payment Report',
+    description: 'Paid TDS amount, mode, date and staff reference.',
+    icon: Icons.summarize_rounded,
+    dateFilter: true,
+    agentFilter: true,
+    statusFilter: true,
+    columns: {
+      'id': 'Sr #',
+      'agentId': 'Code',
+      'agent': 'Name',
+      'amount': 'Amount',
+      'mode': 'Mode',
+      'paymentDate': 'Date',
+      'staff': 'Staff',
+      'status': 'Status',
+    },
+  ),
+];
+
+ReportScreenSpec reportSpecFor(String label) {
+  final normalized = label.trim().toLowerCase();
+  return reportScreenSpecs.firstWhere(
+    (spec) =>
+        spec.title.toLowerCase() == normalized ||
+        spec.keyName.toLowerCase() == normalized ||
+        spec.aliases.any((alias) => alias.toLowerCase() == normalized),
+    orElse: () => reportScreenSpecs.first,
+  );
+}
+
+class ReportsCatalogPage extends StatelessWidget {
+  const ReportsCatalogPage({super.key, required this.api});
+
+  final ApiClient api;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      const Text(
+        'Reports & exports',
+        style: TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.w800,
+          color: _ink,
+        ),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        'All legacy reports with live filters, pagination, PDF and Excel export.',
+        style: TextStyle(color: _muted),
+      ),
+      const SizedBox(height: 20),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 1200
+              ? 3
+              : constraints.maxWidth >= 720
+              ? 2
+              : 1;
+          final width = (constraints.maxWidth - ((columns - 1) * 14)) / columns;
+          return Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: reportScreenSpecs
+                .map(
+                  (spec) => SizedBox(
+                    width: width,
+                    child: _ReportCatalogCard(
+                      spec: spec,
+                      onOpen: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (context) => Scaffold(
+                            appBar: AppBar(title: Text(spec.title)),
+                            body: ReportWorkspacePage(
+                              api: api,
+                              initialReport: spec.title,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _ReportCatalogCard extends StatelessWidget {
+  const _ReportCatalogCard({required this.spec, required this.onOpen});
+
+  final ReportScreenSpec spec;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: const BorderSide(color: _line),
+    ),
+    child: InkWell(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: _navy.withValues(alpha: .07),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(spec.icon, color: _navy),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    spec.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    spec.description,
+                    style: const TextStyle(
+                      color: _muted,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: _muted),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class ReportWorkspacePage extends StatefulWidget {
+  const ReportWorkspacePage({
+    super.key,
+    required this.api,
+    required this.initialReport,
+  });
+
+  final ApiClient api;
+  final String initialReport;
+
+  @override
+  State<ReportWorkspacePage> createState() => _ReportWorkspacePageState();
+}
+
+class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
+  static const _pageSize = 25;
+  final _search = TextEditingController();
+  final _fromDate = TextEditingController();
+  final _toDate = TextEditingController();
+  final _projectId = TextEditingController();
+  final _agentId = TextEditingController();
+  final _customerId = TextEditingController();
+  late ReportScreenSpec _spec;
+  ApiPage? _result;
+  String? _status;
+  String? _error;
+  bool _loading = true;
+  bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _spec = reportSpecFor(widget.initialReport);
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportWorkspacePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialReport != widget.initialReport) {
+      _spec = reportSpecFor(widget.initialReport);
+      _clearFilters(load: false);
+      _result = null;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _search,
+      _fromDate,
+      _toDate,
+      _projectId,
+      _agentId,
+      _customerId,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, String> get _filters => {
+    if (_spec.dateFilter) 'fromDate': _fromDate.text,
+    if (_spec.dateFilter) 'toDate': _toDate.text,
+    if (_spec.projectFilter) 'projectId': _projectId.text,
+    if (_spec.agentFilter) 'agentId': _agentId.text,
+    if (_spec.customerFilter) 'customerId': _customerId.text,
+    if (_spec.statusFilter && _status != null) 'status': _status!,
+  };
+
+  Future<void> _load({int page = 1, bool forceRefresh = false}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.api.reportPage(
+        _spec.keyName,
+        query: _search.text,
+        page: page,
+        limit: _pageSize,
+        filters: _filters,
+        forceRefresh: forceRefresh,
+      );
+      if (mounted) setState(() => _result = result);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pickDate(TextEditingController controller) async {
+    final current = DateTime.tryParse(controller.text);
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: current ?? DateTime.now(),
+      firstDate: DateTime(2014),
+      lastDate: DateTime(2100),
+    );
+    if (selected == null) return;
+    controller.text =
+        '${selected.year.toString().padLeft(4, '0')}-'
+        '${selected.month.toString().padLeft(2, '0')}-'
+        '${selected.day.toString().padLeft(2, '0')}';
+  }
+
+  void _clearFilters({bool load = true}) {
+    _search.clear();
+    _fromDate.clear();
+    _toDate.clear();
+    _projectId.clear();
+    _agentId.clear();
+    _customerId.clear();
+    _status = null;
+    if (load) _load(page: 1);
+  }
+
+  Future<void> _export(String format) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      await widget.api.downloadReport(
+        _spec.keyName,
+        format,
+        query: _search.text,
+        filters: _filters,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${format == 'xlsx' ? 'Excel' : 'PDF'} report downloaded with the current filters.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString()),
+            backgroundColor: const Color(0xFFB42318),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    final rows = result?.rows ?? const <Map<String, dynamic>>[];
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 560,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _spec.title,
+                    style: const TextStyle(
+                      fontSize: 27,
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    _spec.description,
+                    style: const TextStyle(color: _muted),
+                  ),
+                ],
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: _exporting ? null : () => _export('xlsx'),
+              icon: const Icon(Icons.table_view_rounded, size: 18),
+              label: const Text('Export Excel'),
+            ),
+            FilledButton.icon(
+              onPressed: _exporting ? null : () => _export('pdf'),
+              icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+              label: const Text('Export PDF'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: _line),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                _buildFilters(),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: Color(0xFFB42318),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                if (_loading)
+                  _ReportTableSkeleton(columns: _spec.columns.length)
+                else if (rows.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 58),
+                    child: Column(
+                      children: [
+                        Icon(Icons.inbox_outlined, size: 36, color: _muted),
+                        SizedBox(height: 10),
+                        Text('No records found for the selected filters.'),
+                      ],
+                    ),
+                  )
+                else
+                  _ReportDataTable(rows: rows, columns: _spec.columns),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(
+                      'Showing ${rows.length} of ${result?.total ?? 0} records',
+                      style: const TextStyle(color: _muted, fontSize: 12),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: _loading || (result?.page ?? 1) <= 1
+                          ? null
+                          : () => _load(page: result!.page - 1),
+                      icon: const Icon(Icons.chevron_left_rounded),
+                    ),
+                    Text(
+                      'Page ${result?.page ?? 1} of ${result?.pages ?? 1}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    IconButton(
+                      onPressed:
+                          _loading ||
+                              (result?.page ?? 1) >= (result?.pages ?? 1)
+                          ? null
+                          : () => _load(page: result!.page + 1),
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFilters() => Column(
+    children: [
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(
+            width: 340,
+            child: TextField(
+              controller: _search,
+              onSubmitted: (_) => _load(page: 1),
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Search report...',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+            ),
+          ),
+          if (_spec.dateFilter) ...[
+            _dateField('From date', _fromDate),
+            _dateField('To date', _toDate),
+          ],
+          if (_spec.projectFilter) _idField('Project ID', _projectId),
+          if (_spec.agentFilter) _idField('Agent ID', _agentId),
+          if (_spec.customerFilter) _idField('Customer ID', _customerId),
+          if (_spec.statusFilter)
+            SizedBox(
+              width: 155,
+              child: DropdownButtonFormField<String>(
+                initialValue: _status,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Status',
+                  isDense: true,
+                ),
+                items: const [
+                  DropdownMenuItem(value: null, child: Text('All statuses')),
+                  DropdownMenuItem(value: 'pending', child: Text('Pending')),
+                  DropdownMenuItem(value: 'approved', child: Text('Approved')),
+                  DropdownMenuItem(value: 'received', child: Text('Received')),
+                  DropdownMenuItem(
+                    value: 'submitted',
+                    child: Text('Submitted'),
+                  ),
+                  DropdownMenuItem(value: 'paid', child: Text('Paid')),
+                  DropdownMenuItem(value: 'active', child: Text('Active')),
+                  DropdownMenuItem(value: 'sold', child: Text('Sold')),
+                ],
+                onChanged: (value) => setState(() => _status = value),
+              ),
+            ),
+          FilledButton.icon(
+            onPressed: _loading ? null : () => _load(page: 1),
+            icon: const Icon(Icons.filter_alt_rounded, size: 18),
+            label: const Text('Apply'),
+          ),
+          IconButton.filledTonal(
+            onPressed: _loading ? null : () => _load(forceRefresh: true),
+            tooltip: 'Refresh live data',
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          TextButton(
+            onPressed: _loading ? null : _clearFilters,
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _dateField(String label, TextEditingController controller) => SizedBox(
+    width: 155,
+    child: TextField(
+      controller: controller,
+      readOnly: true,
+      onTap: () => _pickDate(controller),
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        suffixIcon: const Icon(Icons.calendar_today_rounded, size: 17),
+      ),
+    ),
+  );
+
+  Widget _idField(String label, TextEditingController controller) => SizedBox(
+    width: 145,
+    child: TextField(
+      controller: controller,
+      decoration: InputDecoration(labelText: label, isDense: true),
+    ),
+  );
+}
+
+class _ReportDataTable extends StatelessWidget {
+  const _ReportDataTable({required this.rows, required this.columns});
+
+  final List<Map<String, dynamic>> rows;
+  final Map<String, String> columns;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: constraints.maxWidth),
+        child: DataTable(
+          headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
+          headingTextStyle: const TextStyle(
+            color: _muted,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+          dataTextStyle: const TextStyle(color: _ink, fontSize: 12),
+          dividerThickness: .7,
+          columns: columns.values
+              .map((label) => DataColumn(label: Text(label.toUpperCase())))
+              .toList(),
+          rows: rows
+              .map(
+                (row) => DataRow(
+                  cells: columns.keys.map((key) {
+                    final value = row[key];
+                    final text = value == null || '$value'.isEmpty
+                        ? '—'
+                        : '$value';
+                    if (key == 'status' || key == 'kyc') {
+                      return DataCell(
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _gold.withValues(alpha: .14),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            text,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return DataCell(
+                      Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ReportTableSkeleton extends StatefulWidget {
+  const _ReportTableSkeleton({required this.columns});
+
+  final int columns;
+
+  @override
+  State<_ReportTableSkeleton> createState() => _ReportTableSkeletonState();
+}
+
+class _ReportTableSkeletonState extends State<_ReportTableSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    builder: (context, child) => ShaderMask(
+      blendMode: BlendMode.srcATop,
+      shaderCallback: (bounds) => LinearGradient(
+        begin: Alignment(-1.5 + _controller.value * 3, 0),
+        end: Alignment(-.5 + _controller.value * 3, 0),
+        colors: const [Color(0xFFE9EDF3), Color(0xFFF8FAFC), Color(0xFFE9EDF3)],
+      ).createShader(bounds),
+      child: child,
+    ),
+    child: Column(
+      children: List.generate(
+        7,
+        (index) => Container(
+          height: index == 0 ? 42 : 50,
+          margin: const EdgeInsets.only(bottom: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE9EDF3),
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+      ),
+    ),
+  );
+}
