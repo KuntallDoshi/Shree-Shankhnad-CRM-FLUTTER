@@ -4,6 +4,7 @@ import '../api_client.dart';
 import '../widgets/crm_lookup_field.dart';
 import '../widgets/crm_scrollable_table.dart';
 import '../widgets/crm_shimmer.dart';
+import '../widgets/crm_web_print.dart';
 
 const _navy = Color(0xFF10223D);
 const _gold = Color(0xFFD9A441);
@@ -703,6 +704,81 @@ class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
   String? _error;
   bool _loading = true;
   bool _exporting = false;
+  String? _activeDocAction;
+
+  static const _printableReportKeys = {
+    'receipts',
+    'development-receipts',
+    'maintenance-receipts',
+    'allotments',
+  };
+
+  bool get _hasReceiptPrint => _printableReportKeys.contains(_spec.keyName);
+
+  String _recordRefForRow(Map<String, dynamic> row) =>
+      '${row['receiptNo'] ?? row['bookingNo'] ?? row['booking'] ?? row['id'] ?? ''}'
+          .trim();
+
+  Future<void> _handleReceiptPdf(
+    Map<String, dynamic> row, {
+    required bool printView,
+  }) async {
+    final recordId = _recordRefForRow(row);
+    if (recordId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No receipt or booking reference found for this row.'),
+          backgroundColor: Color(0xFFB42318),
+        ),
+      );
+      return;
+    }
+    final actionKey = '${printView ? 'print' : 'pdf'}:$recordId';
+    if (_activeDocAction != null) return;
+    setState(() => _activeDocAction = actionKey);
+    try {
+      if (printView) {
+        final bytes = await widget.api.fetchReceiptPdf(
+          _spec.keyName,
+          recordId,
+          inline: true,
+        );
+        final opened = openPdfBytesForPrint(bytes);
+        if (!opened) {
+          await widget.api.downloadReceiptPdf(_spec.keyName, recordId);
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                opened
+                    ? 'Receipt opened in a new tab — use Print (Ctrl/Cmd + P).'
+                    : 'Receipt PDF downloaded.',
+              ),
+            ),
+          );
+        }
+      } else {
+        await widget.api.downloadReceiptPdf(_spec.keyName, recordId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Receipt PDF downloaded ($recordId).')),
+          );
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString()),
+            backgroundColor: const Color(0xFFB42318),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _activeDocAction = null);
+    }
+  }
 
   @override
   void initState() {
@@ -916,6 +992,13 @@ class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
                     rows: rows,
                     columns: _spec.columns,
                     metadata: result?.metadata ?? const {},
+                    showPrintColumn: _hasReceiptPrint,
+                    activeDocAction: _activeDocAction,
+                    recordRefBuilder: _recordRefForRow,
+                    onPrintRow: (row) =>
+                        _handleReceiptPdf(row, printView: true),
+                    onDownloadPdfRow: (row) =>
+                        _handleReceiptPdf(row, printView: false),
                   ),
                   _ReportGrandTotalsCard(
                     columns: _spec.columns,
@@ -1121,11 +1204,21 @@ class _ReportDataTable extends StatelessWidget {
     required this.rows,
     required this.columns,
     this.metadata = const {},
+    this.showPrintColumn = false,
+    this.activeDocAction,
+    this.recordRefBuilder,
+    this.onPrintRow,
+    this.onDownloadPdfRow,
   });
 
   final List<Map<String, dynamic>> rows;
   final Map<String, String> columns;
   final Map<String, dynamic> metadata;
+  final bool showPrintColumn;
+  final String? activeDocAction;
+  final String Function(Map<String, dynamic> row)? recordRefBuilder;
+  final ValueChanged<Map<String, dynamic>>? onPrintRow;
+  final ValueChanged<Map<String, dynamic>>? onDownloadPdfRow;
 
   @override
   Widget build(BuildContext context) {
@@ -1160,74 +1253,141 @@ class _ReportDataTable extends StatelessWidget {
           fontWeight: FontWeight.w500,
         ),
         headingRowHeight: 40,
-        dataRowMinHeight: 36,
-        dataRowMaxHeight: 48,
+        dataRowMinHeight: 38,
+        dataRowMaxHeight: 50,
         horizontalMargin: 10,
         columnSpacing: 16,
         dividerThickness: .8,
-        columns: colKeys
-            .map(
-              (key) => DataColumn(
-                numeric: totalFieldSet.contains(key),
-                label: Text((columns[key] ?? key).toUpperCase()),
-              ),
-            )
-            .toList(),
+        columns: [
+          if (showPrintColumn) const DataColumn(label: Text('PRINT RECEIPT')),
+          ...colKeys.map(
+            (key) => DataColumn(
+              numeric: totalFieldSet.contains(key),
+              label: Text((columns[key] ?? key).toUpperCase()),
+            ),
+          ),
+        ],
         rows: [
-          ...rows.map(
-            (row) => DataRow(
-              cells: colKeys.map((key) {
-                final value = row[key];
-                if (totalFieldSet.contains(key)) {
-                  final numericValue = num.tryParse('${value ?? ''}');
-                  return DataCell(
-                    Text(
-                      numericValue == null
-                          ? '—'
-                          : _formatReportAmount(numericValue),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _ink,
-                      ),
+          ...rows.map((row) {
+            final ref = recordRefBuilder?.call(row) ?? '';
+            final printing = activeDocAction == 'print:$ref';
+            final downloading = activeDocAction == 'pdf:$ref';
+            return DataRow(
+              cells: [
+                if (showPrintColumn)
+                  DataCell(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton.filledTonal(
+                          tooltip: 'Print Receipt',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: activeDocAction != null
+                              ? null
+                              : () => onPrintRow?.call(row),
+                          icon: printing
+                              ? const CrmInlineShimmer(width: 16, height: 16)
+                              : const Icon(
+                                  Icons.print_rounded,
+                                  size: 17,
+                                  color: _navy,
+                                ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.filledTonal(
+                          tooltip: 'Download PDF',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: activeDocAction != null
+                              ? null
+                              : () => onDownloadPdfRow?.call(row),
+                          icon: downloading
+                              ? const CrmInlineShimmer(width: 16, height: 16)
+                              : const Icon(
+                                  Icons.picture_as_pdf_rounded,
+                                  size: 17,
+                                  color: Color(0xFFB42318),
+                                ),
+                        ),
+                      ],
                     ),
-                  );
-                }
-                final text = value == null || '$value'.isEmpty ? '—' : '$value';
-                if (key == 'status' || key == 'kyc') {
-                  return DataCell(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _gold.withValues(alpha: .16),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        text,
+                  ),
+                ...colKeys.map((key) {
+                  final value = row[key];
+                  if (totalFieldSet.contains(key)) {
+                    final numericValue = num.tryParse('${value ?? ''}');
+                    return DataCell(
+                      Text(
+                        numericValue == null
+                            ? '—'
+                            : _formatReportAmount(numericValue),
                         style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                           color: _ink,
                         ),
                       ),
-                    ),
+                    );
+                  }
+                  final text = value == null || '$value'.isEmpty
+                      ? '—'
+                      : '$value';
+                  if (key == 'status' || key == 'kyc') {
+                    return DataCell(
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _gold.withValues(alpha: .16),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          text,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _ink,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  return DataCell(
+                    Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
                   );
-                }
-                return DataCell(
-                  Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-            ),
-          ),
+                }),
+              ],
+            );
+          }),
           if (totalFields.isNotEmpty)
             DataRow(
               color: WidgetStateProperty.all(const Color(0xFFEFF6FF)),
               cells: [
+                if (showPrintColumn)
+                  const DataCell(
+                    Text(
+                      'PAGE TOTAL',
+                      style: TextStyle(
+                        color: _navy,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
                 for (var i = 0; i < colKeys.length; i++)
-                  if (i == 0 && firstTotalIndex != 0)
+                  if (!showPrintColumn && i == 0 && firstTotalIndex != 0)
                     const DataCell(
                       Text(
                         'PAGE TOTAL',

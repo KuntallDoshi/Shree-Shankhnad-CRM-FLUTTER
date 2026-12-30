@@ -39,8 +39,7 @@ class ApiClient {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    // defaultValue: 'https://ssapi.avantikainfotech.com/api',
-    defaultValue: 'http://localhost:8080/api',
+    defaultValue: 'https://api.ssrealestate.world/api',
   );
 
   final http.Client _client;
@@ -359,6 +358,39 @@ class ApiClient {
           : format == 'xlsx'
           ? MimeType.microsoftExcel
           : MimeType.csv,
+    );
+  }
+
+  Future<Uint8List> fetchReceiptPdf(
+    String report,
+    String recordId, {
+    bool inline = false,
+  }) async {
+    final uri = Uri.parse('$baseUrl/reports/$report/receipt-pdf').replace(
+      queryParameters: {
+        'id': recordId,
+        if (inline) 'disposition': 'inline',
+      },
+    );
+    final response = await _withTimeout(_client.get(uri, headers: _headers));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _decode(response);
+    }
+    return Uint8List.fromList(response.bodyBytes);
+  }
+
+  Future<String> downloadReceiptPdf(
+    String report,
+    String recordId, {
+    String? filePrefix,
+  }) async {
+    final bytes = await fetchReceiptPdf(report, recordId);
+    final safeId = recordId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return FileSaver.instance.saveFile(
+      name: '${filePrefix ?? report}_$safeId',
+      bytes: bytes,
+      fileExtension: 'pdf',
+      mimeType: MimeType.pdf,
     );
   }
 
