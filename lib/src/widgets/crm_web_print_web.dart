@@ -27,7 +27,7 @@ bool openPdfBytesForPrint(Uint8List bytes) {
       _JsBlobOptions(type: 'application/pdf'.toJS),
     );
     final url = _createObjectUrl(blob);
-    _windowOpen(url, '_blank'.toJS);
+    final opened = _windowOpen(url, '_blank'.toJS);
     unawaited(
       Future<void>.delayed(const Duration(seconds: 60), () {
         try {
@@ -35,7 +35,7 @@ bool openPdfBytesForPrint(Uint8List bytes) {
         } catch (_) {}
       }),
     );
-    return true;
+    return opened != null;
   } catch (_) {
     return false;
   }
