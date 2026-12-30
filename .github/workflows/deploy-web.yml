@@ -33,12 +33,49 @@ jobs:
       - name: Build release web bundle
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.ssrealestate.world/api' }}
+          BUILD_VERSION: ${{ github.sha }}
         run: |
           flutter build web --release --dart-define=API_BASE_URL="${API_BASE_URL}"
+          SHORT_SHA="${BUILD_VERSION:0:12}"
+
+          # 1. Version-stamp flutter_bootstrap.js and main.dart.js so browsers & proxies never serve stale builds
+          sed -i "s|flutter_bootstrap.js|flutter_bootstrap.js?v=${SHORT_SHA}|g" build/web/index.html
+          sed -i "s|\"main.dart.js\"|\"main.dart.js?v=${SHORT_SHA}\"|g" build/web/flutter_bootstrap.js
+          # Prevent Flutter from re-registering a caching service worker on future visits
+          node -e '
+            const fs = require("fs");
+            const p = "build/web/flutter_bootstrap.js";
+            let txt = fs.readFileSync(p, "utf8");
+            txt = txt.replace(/_flutter\.loader\.load\(\{[\s\S]*?\}\);/, "_flutter.loader.load({});");
+            fs.writeFileSync(p, txt);
+          '
+
+          # 2. Replace flutter_service_worker.js with a self-destructing kill-switch that purges
+          #    old offline caches on existing users' browsers and reloads them to the live version.
+          #    (localStorage login token is untouched.)
+          cat <<'EOF' > build/web/flutter_service_worker.js
+          self.addEventListener('install', () => self.skipWaiting());
+          self.addEventListener('activate', (event) => {
+            event.waitUntil(
+              caches.keys()
+                .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+                .then(() => self.registration.unregister())
+                .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+                .then((clients) => {
+                  for (const client of clients) {
+                    if (client.url) client.navigate(client.url);
+                  }
+                })
+            );
+          });
+          EOF
+
           find build/web -name "*.map" -delete
           find build/web -name ".DS_Store" -delete
           test -f build/web/index.html
           test -f build/web/web.config
+          grep -q "main.dart.js?v=${SHORT_SHA}" build/web/flutter_bootstrap.js
+          grep -q "flutter_bootstrap.js?v=${SHORT_SHA}" build/web/index.html
 
       - name: Upload built web artifact
         uses: actions/upload-artifact@v4
