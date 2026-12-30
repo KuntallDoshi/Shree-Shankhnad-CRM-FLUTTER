@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../widgets/crm_brand_logo.dart';
+import '../widgets/crm_scrollable_table.dart';
+import '../widgets/crm_shimmer.dart';
 
 const _navy = Color(0xFF10223D);
 const _gold = Color(0xFFD9A441);
@@ -8,7 +11,11 @@ const _muted = Color(0xFF667085);
 const _line = Color(0xFFE4E7EC);
 
 String _money(Object? value) {
-  final number = num.tryParse('$value') ?? 0;
+  final raw = '$value'.replaceAll('₹', '').replaceAll(',', '').trim();
+  final parenthesized = raw.startsWith('(') && raw.endsWith(')');
+  final parsed =
+      num.tryParse(parenthesized ? raw.substring(1, raw.length - 1) : raw) ?? 0;
+  final number = parenthesized ? -parsed.abs() : parsed;
   return '₹${number.toStringAsFixed(0).replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ',')}';
 }
 
@@ -595,7 +602,7 @@ class _AgentPlotBookingPageState extends State<AgentPlotBookingPage> {
                 ],
                 const SizedBox(height: 22),
                 if (_loading)
-                  const LinearProgressIndicator(color: Color(0xFF007BFF))
+                  const CrmCardGridSkeleton(count: 14, tileWidth: 96, tileHeight: 62)
                 else if (rows.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 36),
@@ -1008,7 +1015,7 @@ class AgentPortalDetailPage extends StatefulWidget {
 }
 
 class _AgentPortalDetailPageState extends State<AgentPortalDetailPage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   int _page = 1;
   bool _team = false;
   late Future<Map<String, dynamic>> _request = _loadPortal();
@@ -1174,12 +1181,18 @@ class _AgentPortalDetailPageState extends State<AgentPortalDetailPage> {
                       child: Center(child: Text('No records found.')),
                     )
                   else
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                    CrmScrollableTable(
+                      maxHeight: (MediaQuery.sizeOf(context).height - 300)
+                          .clamp(320.0, 680.0),
                       child: DataTable(
                         headingRowColor: WidgetStateProperty.all(
                           const Color(0xFF212529),
                         ),
+                        headingRowHeight: 40,
+                        dataRowMinHeight: 36,
+                        dataRowMaxHeight: 48,
+                        horizontalMargin: 10,
+                        columnSpacing: 16,
                         headingTextStyle: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
@@ -1222,31 +1235,18 @@ class _AgentPortalDetailPageState extends State<AgentPortalDetailPage> {
                         ],
                       ),
                     ),
-                  if (pages > 1) ...[
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Text(
-                          '$total records · Page $currentPage of $pages',
-                          style: const TextStyle(color: Color(0xFF6C757D)),
-                        ),
-                        const Spacer(),
-                        IconButton.outlined(
-                          onPressed: currentPage > 1
-                              ? () => _reload(page: currentPage - 1)
-                              : null,
-                          icon: const Icon(Icons.chevron_left_rounded),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.outlined(
-                          onPressed: currentPage < pages
-                              ? () => _reload(page: currentPage + 1)
-                              : null,
-                          icon: const Icon(Icons.chevron_right_rounded),
-                        ),
-                      ],
-                    ),
-                  ],
+                  CrmPaginationBar(
+                    page: currentPage,
+                    pages: pages,
+                    total: total,
+                    pageSize: _pageSize,
+                    visibleCount: rows.length,
+                    onPageChanged: (page) => _reload(page: page),
+                    onPageSizeChanged: (size) {
+                      setState(() => _pageSize = size);
+                      _reload(page: 1);
+                    },
+                  ),
                 ],
               ),
             ),
@@ -1392,6 +1392,8 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
               ),
               child: Column(
                 children: [
+                  const CrmBrandLogo(size: 68, borderWidth: 2),
+                  const SizedBox(height: 12),
                   const Text(
                     'SHREE SHANKHNAD',
                     style: TextStyle(
@@ -1605,10 +1607,7 @@ class _AgentRequestPageState extends State<AgentRequestPage> {
                           ? null
                           : _submit,
                       icon: _saving
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
+                          ? const CrmInlineShimmer(width: 16, height: 16, radius: 8)
                           : const Icon(Icons.send_rounded),
                       label: Text(
                         widget.api.readOnly
@@ -1698,37 +1697,28 @@ class _IdRow extends StatelessWidget {
 class _PortalLoading extends StatelessWidget {
   const _PortalLoading();
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      Container(
-        width: 260,
-        height: 28,
-        decoration: BoxDecoration(
-          color: const Color(0xFFE8ECF2),
-          borderRadius: BorderRadius.circular(8),
-        ),
-      ),
-      const SizedBox(height: 22),
-      for (var row = 0; row < 3; row++) ...[
-        Row(
-          children: [
-            for (var index = 0; index < 3; index++)
-              Expanded(
-                child: Container(
-                  margin: EdgeInsets.only(right: index == 2 ? 0 : 12),
-                  height: 112,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0F2F5),
-                    borderRadius: BorderRadius.circular(14),
+  Widget build(BuildContext context) => CrmShimmer(
+    child: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const CrmSkeletonBlock(width: 260, height: 28, radius: 6),
+        const SizedBox(height: 22),
+        for (var row = 0; row < 3; row++) ...[
+          Row(
+            children: [
+              for (var index = 0; index < 3; index++)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: index == 2 ? 0 : 12),
+                    child: const CrmSkeletonBlock(height: 112, radius: 8),
                   ),
                 ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
       ],
-    ],
+    ),
   );
 }
 

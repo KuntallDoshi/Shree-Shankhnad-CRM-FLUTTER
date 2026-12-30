@@ -39,14 +39,25 @@ class ApiClient {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://ssapi.avantikainfotech.com/api',
+    // defaultValue: 'https://ssapi.avantikainfotech.com/api',
+    defaultValue: 'http://localhost:8080/api',
   );
 
   final http.Client _client;
   final Map<String, _CachedApiResponse> _cache = {};
   final Map<String, Future<Map<String, dynamic>>> _pendingGets = {};
+  static const int _maxCacheEntries = 128;
+  static const int _requestTimeoutSeconds = int.fromEnvironment(
+    'API_TIMEOUT_SECONDS',
+    defaultValue: 30,
+  );
+  static const Duration _requestTimeout = Duration(
+    seconds: _requestTimeoutSeconds,
+  );
+  int _cacheGeneration = 0;
   String? token;
   bool readOnly = false;
+  void Function()? onUnauthorized;
 
   static const int _cacheSeconds = int.fromEnvironment(
     'API_CACHE_SECONDS',
@@ -61,16 +72,38 @@ class ApiClient {
 
   Future<Map<String, dynamic>> login(String email, String password) async {
     clearCache();
-    final response = await _client.post(
-      Uri.parse('$baseUrl/auth/login'),
-      headers: _headers,
-      body: jsonEncode({'email': email, 'password': password}),
+    final response = await _withTimeout(
+      _client.post(
+        Uri.parse('$baseUrl/auth/login'),
+        headers: _headers,
+        body: jsonEncode({'email': email, 'password': password}),
+      ),
     );
     final body = _decode(response);
     token = body['token'] as String?;
     final meta = body['meta'];
     readOnly = meta is Map && meta['readOnly'] == true;
     return body;
+  }
+
+  Future<Map<String, dynamic>> restoreSession(String savedToken) async {
+    final trimmed = savedToken.trim();
+    if (trimmed.isEmpty) {
+      throw const ApiException('Missing session token', 401);
+    }
+    token = trimmed;
+    clearCache();
+    final response = await _withTimeout(
+      _client.get(Uri.parse('$baseUrl/auth/me'), headers: _headers),
+    );
+    final body = _decode(response);
+    final user = body['data'];
+    if (user is! Map) {
+      throw const ApiException('Invalid session response', 401);
+    }
+    final meta = body['meta'];
+    readOnly = meta is Map && meta['readOnly'] == true;
+    return Map<String, dynamic>.from(user);
   }
 
   Future<List<Map<String, dynamic>>> list(
@@ -180,10 +213,12 @@ class ApiClient {
     String resource,
     Map<String, dynamic> payload,
   ) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/$resource'),
-      headers: _headers,
-      body: jsonEncode(payload),
+    final response = await _withTimeout(
+      _client.post(
+        Uri.parse('$baseUrl/$resource'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ),
     );
     final body = _decode(response);
     clearCache();
@@ -195,10 +230,12 @@ class ApiClient {
     String id,
     Map<String, dynamic> payload,
   ) async {
-    final response = await _client.patch(
-      Uri.parse('$baseUrl/$resource/$id'),
-      headers: _headers,
-      body: jsonEncode(payload),
+    final response = await _withTimeout(
+      _client.patch(
+        Uri.parse('$baseUrl/$resource/$id'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ),
     );
     final body = _decode(response);
     clearCache();
@@ -206,9 +243,8 @@ class ApiClient {
   }
 
   Future<void> delete(String resource, String id) async {
-    final response = await _client.delete(
-      Uri.parse('$baseUrl/$resource/$id'),
-      headers: _headers,
+    final response = await _withTimeout(
+      _client.delete(Uri.parse('$baseUrl/$resource/$id'), headers: _headers),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       _decode(response);
@@ -217,6 +253,7 @@ class ApiClient {
   }
 
   void clearCache() {
+    _cacheGeneration += 1;
     _cache.clear();
     _pendingGets.clear();
   }
@@ -236,8 +273,11 @@ class ApiClient {
     if (!forceRefresh &&
         cached != null &&
         cached.expiresAt.isAfter(DateTime.now())) {
+      _cache.remove(key);
+      _cache[key] = cached;
       return Map<String, dynamic>.from(cached.body);
     }
+    if (cached != null) _cache.remove(key);
     final pending = _pendingGets[key];
     if (!forceRefresh && pending != null) {
       return Map<String, dynamic>.from(await pending);
@@ -250,17 +290,40 @@ class ApiClient {
             },
           )
         : uri;
-    final request = _client.get(requestUri, headers: _headers).then(_decode);
+    final generation = _cacheGeneration;
+    final requestToken = token;
+    final request = _withTimeout(
+      _client.get(requestUri, headers: _headers),
+    ).then(_decode);
     if (!forceRefresh) _pendingGets[key] = request;
     try {
       final body = await request;
-      _cache[key] = _CachedApiResponse(
-        Map<String, dynamic>.from(body),
-        DateTime.now().add(_cacheDuration),
-      );
+      if (generation == _cacheGeneration && requestToken == token) {
+        _remember(key, body);
+      }
       return Map<String, dynamic>.from(body);
     } finally {
-      _pendingGets.remove(key);
+      if (identical(_pendingGets[key], request)) _pendingGets.remove(key);
+    }
+  }
+
+  Future<T> _withTimeout<T>(Future<T> request) => request.timeout(
+    _requestTimeout,
+    onTimeout: () => throw const ApiException(
+      'The CRM server took too long to respond. Please try again.',
+    ),
+  );
+
+  void _remember(String key, Map<String, dynamic> body) {
+    final now = DateTime.now();
+    _cache.removeWhere((_, value) => !value.expiresAt.isAfter(now));
+    _cache.remove(key);
+    _cache[key] = _CachedApiResponse(
+      Map<String, dynamic>.from(body),
+      now.add(_cacheDuration),
+    );
+    while (_cache.length > _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
     }
   }
 
@@ -278,7 +341,7 @@ class ApiClient {
           if (entry.value.trim().isNotEmpty) entry.key: entry.value,
       },
     );
-    final response = await _client.get(uri, headers: _headers);
+    final response = await _withTimeout(_client.get(uri, headers: _headers));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       _decode(response);
     }
@@ -299,6 +362,35 @@ class ApiClient {
     );
   }
 
+  Future<String> downloadBookingDocument(
+    String bookingId, {
+    String? fileName,
+  }) async {
+    final uri = Uri.parse(
+      '$baseUrl/bookings/${Uri.encodeComponent(bookingId)}/dastavej-file',
+    );
+    final response = await _withTimeout(_client.get(uri, headers: _headers));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _decode(response);
+    }
+    final requestedName = (fileName ?? '').trim();
+    final safeName = (requestedName.isEmpty ? 'Dastavej' : requestedName)
+        .split(RegExp(r'[/\\]'))
+        .last
+        .replaceAll(RegExp(r'[\r\n]'), '_');
+    final dot = safeName.lastIndexOf('.');
+    final rawExtension = dot > 0 ? safeName.substring(dot + 1) : 'bin';
+    final extension = RegExp(r'^[A-Za-z0-9]{1,12}$').hasMatch(rawExtension)
+        ? rawExtension.toLowerCase()
+        : 'bin';
+    final name = dot > 0 ? safeName.substring(0, dot) : safeName;
+    return FileSaver.instance.saveFile(
+      name: name,
+      bytes: Uint8List.fromList(response.bodyBytes),
+      fileExtension: extension,
+    );
+  }
+
   Map<String, dynamic> _decode(http.Response response) {
     final Object? decoded = response.body.isEmpty
         ? <String, dynamic>{}
@@ -307,6 +399,14 @@ class ApiClient {
         ? decoded
         : <String, dynamic>{'data': decoded};
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final path = response.request?.url.path ?? '';
+      if (response.statusCode == 401 &&
+          token != null &&
+          !path.endsWith('/auth/login') &&
+          !path.endsWith('/auth/change-password') &&
+          !path.endsWith('/auth/me')) {
+        onUnauthorized?.call();
+      }
       final apiError = body['error'];
       final message = apiError is Map<String, dynamic>
           ? apiError['message']?.toString()

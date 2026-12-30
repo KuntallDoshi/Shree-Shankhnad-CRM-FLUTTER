@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../widgets/crm_lookup_field.dart';
+import '../widgets/crm_scrollable_table.dart';
+import '../widgets/crm_shimmer.dart';
 import '../forms/form_schema.dart';
 
 const _navy = Color(0xFF10223D);
@@ -153,7 +156,7 @@ class AgentsWorkspacePage extends StatefulWidget {
 }
 
 class _AgentsWorkspacePageState extends State<AgentsWorkspacePage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   final _search = TextEditingController();
   final _networkSearch = TextEditingController();
   ApiPage? _directory;
@@ -284,7 +287,8 @@ class _AgentsWorkspacePageState extends State<AgentsWorkspacePage> {
     final values = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _AgentEditorDialog(initial: row, ranks: _ranks),
+      builder: (_) =>
+          _AgentEditorDialog(api: widget.api, initial: row, ranks: _ranks),
     );
     if (values == null || !mounted) return;
     try {
@@ -363,8 +367,7 @@ class _AgentsWorkspacePageState extends State<AgentsWorkspacePage> {
       else ...[
         _PageTitle(
           title: 'Manage Agents',
-          subtitle:
-              'Agent directory, sponsor downline, team list and team tree in one workspace.',
+          subtitle: 'Agent directory, sponsor downline, team list and team tree in one workspace.',
           badge: widget.api.readOnly
               ? 'Live database · read only'
               : 'Live data',
@@ -383,8 +386,8 @@ class _AgentsWorkspacePageState extends State<AgentsWorkspacePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!widget.legacyAgent) ...[
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                CrmHorizontalScroll(
+                  bottomPadding: 8,
                   child: SegmentedButton<_AgentView>(
                     segments: const [
                       ButtonSegment(
@@ -496,7 +499,14 @@ class _AgentsWorkspacePageState extends State<AgentsWorkspacePage> {
             page: result.page,
             pages: result.pages,
             total: result.total,
+            pageSize: _pageSize,
+            visibleCount: result.rows.length,
+            loading: _loading,
             onChanged: (page) => _loadDirectory(page: page),
+            onPageSizeChanged: (size) {
+              setState(() => _pageSize = size);
+              _loadDirectory(page: 1);
+            },
           ),
       ],
     );
@@ -588,7 +598,14 @@ class _AgentsWorkspacePageState extends State<AgentsWorkspacePage> {
               page: _network!.page,
               pages: _network!.pages,
               total: _network!.total,
+              pageSize: _pageSize,
+              visibleCount: _network!.rows.length,
+              loading: _networkLoading,
               onChanged: (page) => _loadNetwork(page: page),
+              onPageSizeChanged: (size) {
+                setState(() => _pageSize = size);
+                _loadNetwork(page: 1);
+              },
             ),
         ],
       ],
@@ -605,7 +622,7 @@ class CustomersDirectoryPage extends StatefulWidget {
 }
 
 class _CustomersDirectoryPageState extends State<CustomersDirectoryPage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   final _name = TextEditingController();
   final _mobile = TextEditingController();
   ApiPage? _result;
@@ -650,8 +667,7 @@ class _CustomersDirectoryPageState extends State<CustomersDirectoryPage> {
       children: [
         _PageTitle(
           title: 'Manage Customers',
-          subtitle:
-              'Search the live customer register by customer name or mobile number.',
+          subtitle: 'Search the live customer register by customer name or mobile number.',
           badge: widget.api.readOnly
               ? 'Live database · read only'
               : 'Live data',
@@ -719,7 +735,14 @@ class _CustomersDirectoryPageState extends State<CustomersDirectoryPage> {
                     page: result.page,
                     pages: result.pages,
                     total: result.total,
+                    pageSize: _pageSize,
+                    visibleCount: result.rows.length,
+                    loading: _loading,
                     onChanged: (page) => _load(page: page),
+                    onPageSizeChanged: (size) {
+                      setState(() => _pageSize = size);
+                      _load(page: 1);
+                    },
                   ),
               ],
             ),
@@ -731,7 +754,12 @@ class _CustomersDirectoryPageState extends State<CustomersDirectoryPage> {
 }
 
 class _AgentEditorDialog extends StatefulWidget {
-  const _AgentEditorDialog({this.initial, required this.ranks});
+  const _AgentEditorDialog({
+    required this.api,
+    this.initial,
+    required this.ranks,
+  });
+  final ApiClient api;
   final Map<String, dynamic>? initial;
   final List<String> ranks;
 
@@ -853,6 +881,27 @@ class _AgentEditorDialogState extends State<_AgentEditorDialog> {
             .toList(),
         onChanged: (value) => controller.text = value ?? '',
         validator: (_) => field.validate(controller.text),
+      );
+    }
+    final lookupResource = crmLookupResourceForField(field.keyName);
+    if (lookupResource != null) {
+      return CrmLookupField(
+        api: widget.api,
+        resource: lookupResource,
+        controller: controller,
+        label: field.required ? '${field.label} *' : field.label,
+        hint: field.hint,
+        helperText: field.helperText,
+        onResolved: (record) {
+          if (!mounted) return;
+          applyCrmLookupAutofill(
+            fieldKey: field.keyName,
+            resource: lookupResource,
+            record: record,
+            controllers: _controllers,
+          );
+          setState(() {});
+        },
       );
     }
     return TextFormField(
@@ -988,15 +1037,17 @@ class _HorizontalTable extends StatelessWidget {
         child: Text('No records found.', style: TextStyle(color: _muted)),
       );
     }
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-          child: DataTable(
-            headingRowColor: WidgetStateProperty.all(
-              legacy ? const Color(0xFF212529) : const Color(0xFFF2F4F7),
-            ),
+    return CrmScrollableTable(
+      maxHeight: (MediaQuery.sizeOf(context).height - 300).clamp(320.0, 680.0),
+      child: DataTable(
+        headingRowColor: WidgetStateProperty.all(
+          legacy ? const Color(0xFF212529) : const Color(0xFFF2F4F7),
+        ),
+        headingRowHeight: 40,
+        dataRowMinHeight: 36,
+        dataRowMaxHeight: 48,
+        horizontalMargin: 10,
+        columnSpacing: 16,
             headingTextStyle: legacy
                 ? const TextStyle(
                     color: Colors.white,
@@ -1021,8 +1072,6 @@ class _HorizontalTable extends StatelessWidget {
                       .toList(),
                 ),
             ],
-          ),
-        ),
       ),
     );
   }
@@ -1166,34 +1215,31 @@ class _Pager extends StatelessWidget {
     required this.page,
     required this.pages,
     required this.total,
+    required this.pageSize,
     required this.onChanged,
+    required this.onPageSizeChanged,
+    this.loading = false,
+    this.visibleCount,
   });
   final int page;
   final int pages;
   final int total;
+  final int pageSize;
   final ValueChanged<int> onChanged;
+  final ValueChanged<int> onPageSizeChanged;
+  final bool loading;
+  final int? visibleCount;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 14),
-    child: Row(
-      children: [
-        Text(
-          '$total records · Page $page of $pages',
-          style: const TextStyle(color: _muted, fontWeight: FontWeight.w600),
-        ),
-        const Spacer(),
-        IconButton.outlined(
-          onPressed: page > 1 ? () => onChanged(page - 1) : null,
-          icon: const Icon(Icons.chevron_left_rounded),
-        ),
-        const SizedBox(width: 8),
-        IconButton.outlined(
-          onPressed: page < pages ? () => onChanged(page + 1) : null,
-          icon: const Icon(Icons.chevron_right_rounded),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => CrmPaginationBar(
+    page: page,
+    pages: pages,
+    total: total,
+    pageSize: pageSize,
+    visibleCount: visibleCount,
+    loading: loading,
+    onPageChanged: onChanged,
+    onPageSizeChanged: onPageSizeChanged,
   );
 }
 
@@ -1201,22 +1247,7 @@ class _TableSkeleton extends StatelessWidget {
   const _TableSkeleton();
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (var index = 0; index < 6; index++) ...[
-        Container(
-          height: 42,
-          decoration: BoxDecoration(
-            color: index.isEven
-                ? const Color(0xFFF2F4F7)
-                : const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(6),
-          ),
-        ),
-        const SizedBox(height: 6),
-      ],
-    ],
-  );
+  Widget build(BuildContext context) => const CrmTableSkeleton();
 }
 
 class _ErrorText extends StatelessWidget {

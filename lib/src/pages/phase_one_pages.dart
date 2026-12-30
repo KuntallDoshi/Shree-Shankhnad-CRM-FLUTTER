@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../widgets/crm_scrollable_table.dart';
+import '../widgets/crm_shimmer.dart';
 
 const _navy = Color(0xFF10223D);
 const _muted = Color(0xFF667085);
-const _line = Color(0xFFE4E7EC);
-
 String _money(Object? value) {
-  final number = num.tryParse('$value') ?? 0;
-  return '₹${number.toStringAsFixed(0).replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ',')}';
+  final raw = '$value'.replaceAll('₹', '').replaceAll(',', '').trim();
+  final parenthesized = raw.startsWith('(') && raw.endsWith(')');
+  final number =
+      num.tryParse(parenthesized ? raw.substring(1, raw.length - 1) : raw) ?? 0;
+  final signed = parenthesized ? -number.abs() : number;
+  return '₹${signed.toStringAsFixed(0).replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => ',')}';
 }
 
 String _formatDate(DateTime value) =>
@@ -433,7 +437,7 @@ class AdminUsersPage extends StatefulWidget {
 }
 
 class _AdminUsersPageState extends State<AdminUsersPage> {
-  static const _pageSize = 20;
+  int _pageSize = 20;
   final _username = TextEditingController();
   final _password = TextEditingController();
   String? _selectedId;
@@ -615,7 +619,14 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       page: result.page,
                       pages: result.pages,
                       total: result.total,
+                      pageSize: _pageSize,
+                      visibleCount: result.rows.length,
                       onChanged: _changePage,
+                      onPageSizeChanged: (size) => setState(() {
+                        _pageSize = size;
+                        _page = 1;
+                        _request = _load();
+                      }),
                     ),
                 ],
               ),
@@ -636,7 +647,7 @@ class UserRightsPage extends StatefulWidget {
 }
 
 class _UserRightsPageState extends State<UserRightsPage> {
-  static const _pageSize = 20;
+  int _pageSize = 20;
   List<Map<String, dynamic>> _users = [];
   List<Map<String, dynamic>> _menus = [];
   final Map<String, Set<String>> _rights = {};
@@ -799,14 +810,19 @@ class _UserRightsPageState extends State<UserRightsPage> {
               ),
               const SizedBox(height: 18),
               if (_loading)
-                const LinearProgressIndicator()
+                const CrmTableSkeleton(rows: 7)
               else ...[
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                CrmHorizontalScroll(
+                  expandToMinWidth: true,
                   child: DataTable(
                     headingRowColor: WidgetStateProperty.all(
                       const Color(0xFFF2F4F7),
                     ),
+                    headingRowHeight: 40,
+                    dataRowMinHeight: 36,
+                    dataRowMaxHeight: 48,
+                    horizontalMargin: 10,
+                    columnSpacing: 16,
                     columns: const [
                       DataColumn(label: Text('MENU NAME')),
                       DataColumn(label: Text('URL')),
@@ -851,7 +867,14 @@ class _UserRightsPageState extends State<UserRightsPage> {
                   page: _page,
                   pages: _pages,
                   total: _menus.length,
+                  pageSize: _pageSize,
+                  visibleCount: _visibleMenus.length,
+                  loading: _loading,
                   onChanged: (value) => setState(() => _page = value),
+                  onPageSizeChanged: (size) => setState(() {
+                    _pageSize = size;
+                    _page = 1;
+                  }),
                 ),
               ],
             ],
@@ -931,7 +954,7 @@ class _BalanceAllocationPageState extends State<BalanceAllocationPage> {
     subtitle:
         'Allocate an amount to a staff account and retain an audit entry.',
     child: _loading
-        ? const LinearProgressIndicator()
+        ? const CrmFormSkeleton(fields: 3)
         : ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
@@ -1035,7 +1058,7 @@ class MasterCrudPage extends StatefulWidget {
 }
 
 class _MasterCrudPageState extends State<MasterCrudPage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   final _name = TextEditingController();
   final _percentage = TextEditingController();
   String? _selectedId;
@@ -1202,7 +1225,14 @@ class _MasterCrudPageState extends State<MasterCrudPage> {
                       page: result.page,
                       pages: result.pages,
                       total: result.total,
+                      pageSize: _pageSize,
+                      visibleCount: result.rows.length,
                       onChanged: _changePage,
+                      onPageSizeChanged: (size) => setState(() {
+                        _pageSize = size;
+                        _page = 1;
+                        _request = _load();
+                      }),
                     ),
                 ],
               ),
@@ -1228,7 +1258,7 @@ class ProjectsMasterPage extends StatefulWidget {
 }
 
 class _ProjectsMasterPageState extends State<ProjectsMasterPage> {
-  static const _pageSize = 20;
+  int _pageSize = 20;
   int _page = 1;
   late Future<ApiPage> _request = _load();
   int? _selected;
@@ -1309,7 +1339,14 @@ class _ProjectsMasterPageState extends State<ProjectsMasterPage> {
                       page: result.page,
                       pages: result.pages,
                       total: result.total,
+                      pageSize: _pageSize,
+                      visibleCount: result.rows.length,
                       onChanged: _changePage,
+                      onPageSizeChanged: (size) => setState(() {
+                        _pageSize = size;
+                        _page = 1;
+                        _request = _load();
+                      }),
                     ),
                   const SizedBox(height: 16),
                   Row(
@@ -1350,7 +1387,7 @@ class VacancyPage extends StatefulWidget {
 }
 
 class _VacancyPageState extends State<VacancyPage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   List<Map<String, dynamic>> _projects = [];
   List<Map<String, dynamic>> _plots = [];
   List<String> _sizes = [];
@@ -1559,7 +1596,17 @@ class _VacancyPageState extends State<VacancyPage> {
                     page: _page,
                     pages: _pages,
                     total: _total,
+                    pageSize: _pageSize,
+                    visibleCount: _plots.length,
+                    loading: _loading,
                     onChanged: _changePage,
+                    onPageSizeChanged: (size) {
+                      setState(() {
+                        _pageSize = size;
+                        _page = 1;
+                      });
+                      _load();
+                    },
                   ),
               ],
             ),
@@ -1586,35 +1633,35 @@ class _PhaseTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const LinearProgressIndicator();
+    if (loading) return const CrmTableSkeleton(rows: 6);
     if (rows.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(28),
         child: Text('No records found.', style: TextStyle(color: _muted)),
       );
     }
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-          child: DataTable(
-            headingRowColor: WidgetStateProperty.all(const Color(0xFFF2F4F7)),
-            columns: columns
-                .map((column) => DataColumn(label: Text(column.toUpperCase())))
-                .toList(),
-            rows: [
-              for (var index = 0; index < rows.length; index++)
-                DataRow(
-                  selected: selectedIndex == index,
-                  onSelectChanged: (_) => onSelect(index),
-                  cells: rows[index]
-                      .map((value) => DataCell(Text(value)))
-                      .toList(),
-                ),
-            ],
-          ),
-        ),
+    return CrmScrollableTable(
+      maxHeight: (MediaQuery.sizeOf(context).height - 300).clamp(320.0, 680.0),
+      child: DataTable(
+        headingRowColor: WidgetStateProperty.all(const Color(0xFFF2F4F7)),
+        headingRowHeight: 40,
+        dataRowMinHeight: 36,
+        dataRowMaxHeight: 48,
+        horizontalMargin: 10,
+        columnSpacing: 16,
+        columns: columns
+            .map((column) => DataColumn(label: Text(column.toUpperCase())))
+            .toList(),
+        rows: [
+          for (var index = 0; index < rows.length; index++)
+            DataRow(
+              selected: selectedIndex == index,
+              onSelectChanged: (_) => onSelect(index),
+              cells: rows[index]
+                  .map((value) => DataCell(Text(value)))
+                  .toList(),
+            ),
+        ],
       ),
     );
   }
@@ -1625,37 +1672,32 @@ class _PaginationBar extends StatelessWidget {
     required this.page,
     required this.pages,
     required this.total,
+    required this.pageSize,
     required this.onChanged,
+    required this.onPageSizeChanged,
+    this.loading = false,
+    this.visibleCount,
   });
 
   final int page;
   final int pages;
   final int total;
+  final int pageSize;
   final ValueChanged<int> onChanged;
+  final ValueChanged<int> onPageSizeChanged;
+  final bool loading;
+  final int? visibleCount;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 16),
-    child: Row(
-      children: [
-        Text(
-          '$total records · Page $page of $pages',
-          style: const TextStyle(color: _muted, fontWeight: FontWeight.w600),
-        ),
-        const Spacer(),
-        IconButton.outlined(
-          tooltip: 'Previous page',
-          onPressed: page > 1 ? () => onChanged(page - 1) : null,
-          icon: const Icon(Icons.chevron_left_rounded),
-        ),
-        const SizedBox(width: 8),
-        IconButton.outlined(
-          tooltip: 'Next page',
-          onPressed: page < pages ? () => onChanged(page + 1) : null,
-          icon: const Icon(Icons.chevron_right_rounded),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => CrmPaginationBar(
+    page: page,
+    pages: pages,
+    total: total,
+    pageSize: pageSize,
+    visibleCount: visibleCount,
+    loading: loading,
+    onPageChanged: onChanged,
+    onPageSizeChanged: onPageSizeChanged,
   );
 }
 
@@ -1686,33 +1728,26 @@ class _PhaseLoading extends StatelessWidget {
   final int cards;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      Container(
-        height: 56,
-        decoration: BoxDecoration(
-          color: _line,
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
-      const SizedBox(height: 20),
-      Wrap(
-        spacing: 14,
-        runSpacing: 14,
-        children: [
-          for (var index = 0; index < cards; index++)
-            Container(
-              width: 270,
-              height: 130,
-              decoration: BoxDecoration(
-                color: _line,
-                borderRadius: BorderRadius.circular(16),
+  Widget build(BuildContext context) => CrmShimmer(
+    child: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const CrmSkeletonBlock(height: 56, radius: 8),
+        const SizedBox(height: 20),
+        Wrap(
+          spacing: 14,
+          runSpacing: 14,
+          children: [
+            for (var index = 0; index < cards; index++)
+              const SizedBox(
+                width: 270,
+                height: 130,
+                child: CrmSkeletonBlock(height: 130, radius: 8),
               ),
-            ),
-        ],
-      ),
-    ],
+          ],
+        ),
+      ],
+    ),
   );
 }
 

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../widgets/crm_lookup_field.dart';
+import '../widgets/crm_scrollable_table.dart';
+import '../widgets/crm_shimmer.dart';
 
 const _navy = Color(0xFF10223D);
 const _gold = Color(0xFFD9A441);
-const _ink = Color(0xFF1D2939);
-const _muted = Color(0xFF667085);
+const _ink = Color(0xFF101828);
+const _muted = Color(0xFF475467);
 const _line = Color(0xFFE4E7EC);
 
 class ReportScreenSpec {
@@ -687,7 +690,7 @@ class ReportWorkspacePage extends StatefulWidget {
 }
 
 class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   final _search = TextEditingController();
   final _fromDate = TextEditingController();
   final _toDate = TextEditingController();
@@ -896,7 +899,7 @@ class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
                 ],
                 const SizedBox(height: 16),
                 if (_loading)
-                  _ReportTableSkeleton(columns: _spec.columns.length)
+                  const CrmTableSkeleton(rows: 8)
                 else if (rows.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 58),
@@ -908,35 +911,30 @@ class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
                       ],
                     ),
                   )
-                else
-                  _ReportDataTable(rows: rows, columns: _spec.columns),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Text(
-                      'Showing ${rows.length} of ${result?.total ?? 0} records',
-                      style: const TextStyle(color: _muted, fontSize: 12),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: _loading || (result?.page ?? 1) <= 1
-                          ? null
-                          : () => _load(page: result!.page - 1),
-                      icon: const Icon(Icons.chevron_left_rounded),
-                    ),
-                    Text(
-                      'Page ${result?.page ?? 1} of ${result?.pages ?? 1}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    IconButton(
-                      onPressed:
-                          _loading ||
-                              (result?.page ?? 1) >= (result?.pages ?? 1)
-                          ? null
-                          : () => _load(page: result!.page + 1),
-                      icon: const Icon(Icons.chevron_right_rounded),
-                    ),
-                  ],
+                else ...[
+                  _ReportDataTable(
+                    rows: rows,
+                    columns: _spec.columns,
+                    metadata: result?.metadata ?? const {},
+                  ),
+                  _ReportGrandTotalsCard(
+                    columns: _spec.columns,
+                    metadata: result?.metadata ?? const {},
+                    totalRecords: result?.total ?? rows.length,
+                  ),
+                ],
+                CrmPaginationBar(
+                  page: result?.page ?? 1,
+                  pages: result?.pages ?? 1,
+                  total: result?.total ?? 0,
+                  pageSize: _pageSize,
+                  visibleCount: rows.length,
+                  loading: _loading,
+                  onPageChanged: (page) => _load(page: page),
+                  onPageSizeChanged: (size) {
+                    setState(() => _pageSize = size);
+                    _load(page: 1);
+                  },
                 ),
               ],
             ),
@@ -969,9 +967,42 @@ class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
             _dateField('From date', _fromDate),
             _dateField('To date', _toDate),
           ],
-          if (_spec.projectFilter) _idField('Project ID', _projectId),
-          if (_spec.agentFilter) _idField('Agent ID', _agentId),
-          if (_spec.customerFilter) _idField('Customer ID', _customerId),
+          if (_spec.projectFilter)
+            SizedBox(
+              width: 220,
+              child: CrmLookupField(
+                api: widget.api,
+                resource: 'projects',
+                controller: _projectId,
+                label: 'Project',
+                hint: 'Name or code...',
+                isDense: true,
+              ),
+            ),
+          if (_spec.agentFilter)
+            SizedBox(
+              width: 230,
+              child: CrmLookupField(
+                api: widget.api,
+                resource: 'agents',
+                controller: _agentId,
+                label: 'Agent (ID / Name)',
+                hint: 'Code, ID or name...',
+                isDense: true,
+              ),
+            ),
+          if (_spec.customerFilter)
+            SizedBox(
+              width: 230,
+              child: CrmLookupField(
+                api: widget.api,
+                resource: 'customers',
+                controller: _customerId,
+                label: 'Customer (ID / Name)',
+                hint: 'Code, ID or name...',
+                isDense: true,
+              ),
+            ),
           if (_spec.statusFilter)
             SizedBox(
               width: 155,
@@ -1030,128 +1061,286 @@ class _ReportWorkspacePageState extends State<ReportWorkspacePage> {
       ),
     ),
   );
+}
 
-  Widget _idField(String label, TextEditingController controller) => SizedBox(
-    width: 145,
-    child: TextField(
-      controller: controller,
-      decoration: InputDecoration(labelText: label, isDense: true),
-    ),
-  );
+List<String> _extractTotalFields(
+  Map<String, String> columns,
+  Map<String, dynamic> metadata,
+) {
+  final raw = metadata['totalFields'];
+  if (raw is List) {
+    return raw
+        .map((e) => '$e')
+        .where((key) => columns.containsKey(key))
+        .toList();
+  }
+  return const [];
+}
+
+Map<String, num> _extractTotalsMap(
+  Map<String, dynamic> metadata,
+  String key,
+) {
+  final raw = metadata[key];
+  if (raw is! Map) return const {};
+  final result = <String, num>{};
+  for (final entry in raw.entries) {
+    final parsed = num.tryParse('${entry.value}');
+    if (parsed != null) result['${entry.key}'] = parsed;
+  }
+  return result;
+}
+
+String _formatReportAmount(num value) {
+  final negative = value < 0;
+  final abs = value.abs();
+  final fixed = abs.toStringAsFixed(2);
+  final parts = fixed.split('.');
+  final whole = parts[0];
+  final decimals = parts[1];
+  String grouped;
+  if (whole.length <= 3) {
+    grouped = whole;
+  } else {
+    final lastThree = whole.substring(whole.length - 3);
+    final rest = whole.substring(0, whole.length - 3);
+    final buffer = StringBuffer();
+    for (var i = 0; i < rest.length; i++) {
+      buffer.write(rest[i]);
+      final remaining = rest.length - 1 - i;
+      if (remaining > 0 && remaining % 2 == 0) buffer.write(',');
+    }
+    grouped = '${buffer.toString()},$lastThree';
+  }
+  final suffix = decimals == '00' ? '' : '.$decimals';
+  return '${negative ? '-' : ''}₹$grouped$suffix';
 }
 
 class _ReportDataTable extends StatelessWidget {
-  const _ReportDataTable({required this.rows, required this.columns});
+  const _ReportDataTable({
+    required this.rows,
+    required this.columns,
+    this.metadata = const {},
+  });
 
   final List<Map<String, dynamic>> rows;
   final Map<String, String> columns;
+  final Map<String, dynamic> metadata;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minWidth: constraints.maxWidth),
-        child: DataTable(
-          headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
-          headingTextStyle: const TextStyle(
-            color: _muted,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-          ),
-          dataTextStyle: const TextStyle(color: _ink, fontSize: 12),
-          dividerThickness: .7,
-          columns: columns.values
-              .map((label) => DataColumn(label: Text(label.toUpperCase())))
-              .toList(),
-          rows: rows
-              .map(
-                (row) => DataRow(
-                  cells: columns.keys.map((key) {
-                    final value = row[key];
-                    final text = value == null || '$value'.isEmpty
-                        ? '—'
-                        : '$value';
-                    if (key == 'status' || key == 'kyc') {
-                      return DataCell(
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _gold.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            text,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+  Widget build(BuildContext context) {
+    final totalFields = _extractTotalFields(columns, metadata);
+    final totalFieldSet = totalFields.toSet();
+    final apiPageTotals = _extractTotalsMap(metadata, 'pageTotals');
+    final pageTotals = <String, num>{
+      for (final field in totalFields)
+        field:
+            apiPageTotals[field] ??
+            rows.fold<num>(
+              0,
+              (sum, row) => sum + (num.tryParse('${row[field]}') ?? 0),
+            ),
+    };
+    final colKeys = columns.keys.toList();
+    final firstTotalIndex = colKeys.indexWhere(totalFieldSet.contains);
+
+    return CrmScrollableTable(
+      maxHeight: (MediaQuery.sizeOf(context).height - 320).clamp(320.0, 680.0),
+      child: DataTable(
+        headingRowColor: WidgetStateProperty.all(const Color(0xFFF2F4F7)),
+        headingTextStyle: const TextStyle(
+          color: _ink,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
+        dataTextStyle: const TextStyle(
+          color: _ink,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        headingRowHeight: 40,
+        dataRowMinHeight: 36,
+        dataRowMaxHeight: 48,
+        horizontalMargin: 10,
+        columnSpacing: 16,
+        dividerThickness: .8,
+        columns: colKeys
+            .map(
+              (key) => DataColumn(
+                numeric: totalFieldSet.contains(key),
+                label: Text((columns[key] ?? key).toUpperCase()),
+              ),
+            )
+            .toList(),
+        rows: [
+          ...rows.map(
+            (row) => DataRow(
+              cells: colKeys.map((key) {
+                final value = row[key];
+                if (totalFieldSet.contains(key)) {
+                  final numericValue = num.tryParse('${value ?? ''}');
+                  return DataCell(
+                    Text(
+                      numericValue == null
+                          ? '—'
+                          : _formatReportAmount(numericValue),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _ink,
+                      ),
+                    ),
+                  );
+                }
+                final text = value == null || '$value'.isEmpty ? '—' : '$value';
+                if (key == 'status' || key == 'kyc') {
+                  return DataCell(
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _gold.withValues(alpha: .16),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        text,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _ink,
                         ),
-                      );
-                    }
-                    return DataCell(
-                      Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
-                ),
-              )
-              .toList(),
-        ),
-      ),
-    ),
-  );
-}
-
-class _ReportTableSkeleton extends StatefulWidget {
-  const _ReportTableSkeleton({required this.columns});
-
-  final int columns;
-
-  @override
-  State<_ReportTableSkeleton> createState() => _ReportTableSkeletonState();
-}
-
-class _ReportTableSkeletonState extends State<_ReportTableSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _controller,
-    builder: (context, child) => ShaderMask(
-      blendMode: BlendMode.srcATop,
-      shaderCallback: (bounds) => LinearGradient(
-        begin: Alignment(-1.5 + _controller.value * 3, 0),
-        end: Alignment(-.5 + _controller.value * 3, 0),
-        colors: const [Color(0xFFE9EDF3), Color(0xFFF8FAFC), Color(0xFFE9EDF3)],
-      ).createShader(bounds),
-      child: child,
-    ),
-    child: Column(
-      children: List.generate(
-        7,
-        (index) => Container(
-          height: index == 0 ? 42 : 50,
-          margin: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE9EDF3),
-            borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  );
+                }
+                return DataCell(
+                  Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+            ),
           ),
-        ),
+          if (totalFields.isNotEmpty)
+            DataRow(
+              color: WidgetStateProperty.all(const Color(0xFFEFF6FF)),
+              cells: [
+                for (var i = 0; i < colKeys.length; i++)
+                  if (i == 0 && firstTotalIndex != 0)
+                    const DataCell(
+                      Text(
+                        'PAGE TOTAL',
+                        style: TextStyle(
+                          color: _navy,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    )
+                  else if (totalFieldSet.contains(colKeys[i]))
+                    DataCell(
+                      Text(
+                        _formatReportAmount(pageTotals[colKeys[i]] ?? 0),
+                        style: const TextStyle(
+                          color: _navy,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    )
+                  else
+                    const DataCell(SizedBox.shrink()),
+              ],
+            ),
+        ],
       ),
-    ),
-  );
+    );
+  }
+}
+
+class _ReportGrandTotalsCard extends StatelessWidget {
+  const _ReportGrandTotalsCard({
+    required this.columns,
+    required this.metadata,
+    required this.totalRecords,
+  });
+
+  final Map<String, String> columns;
+  final Map<String, dynamic> metadata;
+  final int totalRecords;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalFields = _extractTotalFields(columns, metadata);
+    if (totalFields.isEmpty) return const SizedBox.shrink();
+    final totals = _extractTotalsMap(metadata, 'totals');
+    if (totals.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF10223D),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Wrap(
+        spacing: 24,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'GRAND TOTAL',
+                style: TextStyle(
+                  color: Color(0xFFD9A441),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              Text(
+                'All $totalRecords filtered records',
+                style: const TextStyle(
+                  color: Color(0xFFD0D5DD),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          for (final field in totalFields)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  (columns[field] ?? field).toUpperCase(),
+                  style: const TextStyle(
+                    color: Color(0xFFD0D5DD),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _formatReportAmount(totals[field] ?? 0),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }

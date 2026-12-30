@@ -1,0 +1,92 @@
+name: Deploy CRM Flutter Web
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-crm-web-prod
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Flutter Web release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Flutter source
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build release web bundle
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.ssrealestate.world/api' }}
+        run: |
+          flutter build web --release --dart-define=API_BASE_URL="${API_BASE_URL}"
+          find build/web -name "*.map" -delete
+          find build/web -name ".DS_Store" -delete
+          test -f build/web/index.html
+          test -f build/web/web.config
+
+      - name: Upload built web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web-build
+          path: build/web
+          retention-days: 3
+          include-hidden-files: false
+
+  deploy:
+    name: Deploy to Windows VPS
+    needs: build
+    runs-on: [self-hosted, windows, ssrepl-delta]
+    env:
+      DEPLOY_DIR: D:\wwwroot\ssrealestate.world\test
+    steps:
+      - name: Download built web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: flutter-web-build
+          path: ${{ runner.temp }}\flutter-web-build
+
+      - name: Sync built files into IIS web root
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = "${{ runner.temp }}\flutter-web-build"
+          $dst = "$env:DEPLOY_DIR"
+          if (-not (Test-Path "$src\index.html")) {
+            throw "Artifact missing index.html"
+          }
+          if (-not (Test-Path "$src\web.config")) {
+            throw "Artifact missing web.config"
+          }
+          if (-not (Test-Path "$dst")) {
+            New-Item -ItemType Directory -Force -Path "$dst" | Out-Null
+          }
+          robocopy "$src" "$dst" /MIR /NFL /NDL /NJH /NJS /NC /NS
+          if ($LASTEXITCODE -ge 8) {
+            throw "robocopy failed with exit code $LASTEXITCODE"
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Smoke check deployed frontend
+        shell: powershell
+        run: |
+          $resp = Invoke-WebRequest -UseBasicParsing -Headers @{ Host = 'test.ssrealestate.world' } -Uri 'http://208.110.66.12/index.html' -TimeoutSec 15
+          if ($resp.StatusCode -ne 200) {
+            throw "Frontend smoke check returned HTTP $($resp.StatusCode)"
+          }
+          Write-Host "Frontend deployed cleanly (HTTP $($resp.StatusCode))."

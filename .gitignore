@@ -19,6 +19,7 @@ android/app/upload-keystore.jks
 
 # IDE and operating system files
 .DS_Store
+*.zip
 *.iml
 .idea/
 .history/

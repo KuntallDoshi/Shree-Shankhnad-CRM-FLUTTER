@@ -7,6 +7,7 @@ import 'package:shree_shankhnad/src/crm_app.dart';
 import 'package:shree_shankhnad/src/api_client.dart';
 import 'package:shree_shankhnad/src/forms/form_schema.dart';
 import 'package:shree_shankhnad/src/pages/report_pages.dart';
+import 'package:shree_shankhnad/src/state/crm_state.dart';
 
 void main() {
   testWidgets('production login screen renders without demo access', (
@@ -41,7 +42,7 @@ void main() {
   });
 
   test('legacy reports catalog contains every recorded report workflow', () {
-    expect(reportScreenSpecs, hasLength(24));
+    expect(reportScreenSpecs, hasLength(25));
     expect(reportSpecFor('Customer Report').keyName, 'customers');
     expect(reportSpecFor('TDS Payment Report').keyName, 'tds-payments');
     expect(
@@ -159,5 +160,100 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('New Booking'), findsOneWidget);
     expect(find.text('Pending Amounts'), findsOneWidget);
+  });
+
+  test('CrmState persists token across refresh and clears on logout', () async {
+    final storage = <String, String>{};
+    final api = ApiClient(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/auth/login')) {
+          return http.Response(
+            '{"token":"tok-123","user":{"id":"A1","name":"Admin","role":"admin"},"meta":{"readOnly":false}}',
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/auth/me')) {
+          expect(request.headers['authorization'], 'Bearer tok-123');
+          return http.Response(
+            '{"data":{"id":"A1","name":"Admin","role":"admin"},"meta":{"readOnly":true}}',
+            200,
+          );
+        }
+        return http.Response('{"data":[]}', 200);
+      }),
+    );
+
+    final state = CrmState(
+      api: api,
+      readToken: (k) => storage[k],
+      writeToken: (k, v) => storage[k] = v,
+      clearToken: storage.remove,
+    );
+    await api.login('A1', 'secret');
+    state.completeLogin({'id': 'A1', 'name': 'Admin', 'role': 'admin'});
+    expect(storage.values.single, 'tok-123');
+
+    final restored = CrmState(
+      api: ApiClient(
+        client: MockClient((request) async {
+          expect(request.headers['authorization'], 'Bearer tok-123');
+          return http.Response(
+            '{"data":{"id":"A1","name":"Admin","role":"admin"},"meta":{"readOnly":true}}',
+            200,
+          );
+        }),
+      ),
+      readToken: (k) => storage[k],
+      writeToken: (k, v) => storage[k] = v,
+      clearToken: storage.remove,
+    );
+    expect(restored.restoring, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(restored.isSignedIn, isTrue);
+    expect(restored.user?['id'], 'A1');
+    expect(restored.user?['readOnly'], isTrue);
+
+    restored.logout();
+    expect(restored.isSignedIn, isFalse);
+    expect(storage, isEmpty);
+  });
+
+  test('CrmState clears saved token when /auth/me returns 401', () async {
+    final storage = <String, String>{'shree_shankhnad_auth_token': 'expired'};
+    final state = CrmState(
+      api: ApiClient(
+        client: MockClient(
+          (_) async =>
+              http.Response('{"error":{"message":"Token expired"}}', 401),
+        ),
+      ),
+      readToken: (k) => storage[k],
+      writeToken: (k, v) => storage[k] = v,
+      clearToken: storage.remove,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(state.isSignedIn, isFalse);
+    expect(state.restoring, isFalse);
+    expect(state.restoreError, isNull);
+    expect(storage, isEmpty);
+  });
+
+  test('CrmState preserves saved token on temporary server error', () async {
+    final storage = <String, String>{'shree_shankhnad_auth_token': 'valid'};
+    final state = CrmState(
+      api: ApiClient(
+        client: MockClient(
+          (_) async =>
+              http.Response('{"error":{"message":"Temporarily down"}}', 503),
+        ),
+      ),
+      readToken: (k) => storage[k],
+      writeToken: (k, v) => storage[k] = v,
+      clearToken: storage.remove,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(state.isSignedIn, isFalse);
+    expect(state.restoreError, 'Temporarily down');
+    expect(storage['shree_shankhnad_auth_token'], 'valid');
   });
 }

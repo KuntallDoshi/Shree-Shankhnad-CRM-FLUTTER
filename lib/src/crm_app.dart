@@ -12,13 +12,19 @@ import 'pages/phase_one_pages.dart';
 import 'pages/report_pages.dart';
 import 'sample_data.dart' as sample;
 import 'state/crm_state.dart';
+import 'widgets/crm_brand_logo.dart';
+import 'widgets/crm_lookup_field.dart';
+import 'widgets/crm_scrollable_table.dart';
+import 'widgets/crm_shimmer.dart';
 
 const _navy = Color(0xFF10223D);
 const _navyLight = Color(0xFF193455);
 const _gold = Color(0xFFD9A441);
-const _canvas = Color(0xFFF5F7FA);
-const _ink = Color(0xFF1D2939);
-const _muted = Color(0xFF667085);
+const _canvas = Color(0xFFF4F6F9);
+const _legacySidebar = Color(0xFF343A40);
+const _legacyActive = Color(0xFF007BFF);
+const _ink = Color(0xFF101828);
+const _muted = Color(0xFF475467);
 const _line = Color(0xFFE4E7EC);
 
 class ShreeShankhnadCrm extends StatelessWidget {
@@ -38,8 +44,8 @@ class _CrmRoot extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<CrmState>();
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: _navy,
-      primary: _navy,
+      seedColor: _legacyActive,
+      primary: _legacyActive,
       secondary: _gold,
       surface: Colors.white,
       brightness: Brightness.light,
@@ -47,29 +53,67 @@ class _CrmRoot extends StatelessWidget {
     return MaterialApp(
       title: 'Shree Shankhnad CRM',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const CrmScrollBehavior(),
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: colorScheme,
         scaffoldBackgroundColor: _canvas,
-        fontFamily: 'Arial',
+        scrollbarTheme: ScrollbarThemeData(
+          interactive: true,
+          thickness: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.hovered) ||
+                    states.contains(WidgetState.dragged)
+                ? 11
+                : 9,
+          ),
+          radius: const Radius.circular(6),
+          thumbColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.hovered) ||
+                    states.contains(WidgetState.dragged)
+                ? const Color(0xFF475467)
+                : const Color(0xFF98A2B3),
+          ),
+          trackColor: WidgetStateProperty.all(const Color(0xFFEAECF0)),
+          trackBorderColor: WidgetStateProperty.all(Colors.transparent),
+        ),
+        fontFamily: 'Roboto',
+        fontFamilyFallback: const [
+          'Roboto',
+          'Segoe UI',
+          'Helvetica Neue',
+          'Arial',
+          'sans-serif',
+        ],
         textTheme: const TextTheme(
           headlineLarge: TextStyle(
             color: _ink,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -1,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
           ),
-          headlineSmall: TextStyle(color: _ink, fontWeight: FontWeight.w700),
+          headlineSmall: TextStyle(
+            color: _ink,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+          ),
           titleLarge: TextStyle(color: _ink, fontWeight: FontWeight.w700),
-          titleMedium: TextStyle(color: _ink, fontWeight: FontWeight.w700),
-          bodyLarge: TextStyle(color: _ink),
-          bodyMedium: TextStyle(color: _muted),
+          titleMedium: TextStyle(color: _ink, fontWeight: FontWeight.w600),
+          bodyLarge: TextStyle(
+            color: _ink,
+            fontSize: 14,
+            fontWeight: FontWeight.w400,
+          ),
+          bodyMedium: TextStyle(
+            color: _muted,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w400,
+          ),
         ),
         cardTheme: const CardThemeData(
           color: Colors.white,
           elevation: 0,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(16)),
+            borderRadius: BorderRadius.all(Radius.circular(8)),
             side: BorderSide(color: _line),
           ),
         ),
@@ -78,32 +122,146 @@ class _CrmRoot extends StatelessWidget {
           fillColor: Colors.white,
           contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(10)),
+            borderRadius: BorderRadius.all(Radius.circular(4)),
             borderSide: BorderSide(color: _line),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(10)),
+            borderRadius: BorderRadius.all(Radius.circular(4)),
             borderSide: BorderSide(color: _line),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: _gold, width: 1.5),
+            borderRadius: BorderRadius.all(Radius.circular(4)),
+            borderSide: BorderSide(color: _legacyActive, width: 1.5),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            backgroundColor: _navy,
+            backgroundColor: _legacyActive,
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(4),
             ),
           ),
         ),
       ),
-      home: state.user == null
+      home: state.restoring
+          ? const _SessionRestoreScreen()
+          : state.restoreError != null && state.user == null
+          ? _SessionRestoreErrorScreen(
+              message: state.restoreError!,
+              onRetry: state.retryRestore,
+              onSignInAgain: state.logout,
+            )
+          : state.user == null
           ? LoginPage(api: state.api, onSignedIn: state.completeLogin)
           : CrmShell(api: state.api, user: state.user!, onLogout: state.logout),
+    );
+  }
+}
+
+class _SessionRestoreScreen extends StatelessWidget {
+  const _SessionRestoreScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: SizedBox(
+            width: 360,
+            child: Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CrmBrandLogo(size: 64, borderWidth: 2),
+                    SizedBox(height: 18),
+                    CrmShimmer(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CrmSkeletonBlock(width: 180, height: 22, radius: 6),
+                          SizedBox(height: 10),
+                          CrmSkeletonBlock(width: 260, height: 14, radius: 4),
+                          SizedBox(height: 20),
+                          CrmSkeletonBlock(height: 44, radius: 6),
+                          SizedBox(height: 12),
+                          CrmSkeletonBlock(height: 44, radius: 6),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionRestoreErrorScreen extends StatelessWidget {
+  const _SessionRestoreErrorScreen({
+    required this.message,
+    required this.onRetry,
+    required this.onSignInAgain,
+  });
+
+  final String message;
+  final Future<void> Function() onRetry;
+  final VoidCallback onSignInAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.cloud_off_outlined, size: 40, color: _muted),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Unable to resume session',
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    message,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      OutlinedButton(
+                        onPressed: onSignInAgain,
+                        child: const Text('Sign in again'),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: onRetry,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -426,36 +584,34 @@ class _BrandMark extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: _gold,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: const Icon(Icons.domain_rounded, color: _navy, size: 26),
-      ),
+      const CrmBrandLogo(size: 46),
       const SizedBox(width: 12),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'SHREE SHANKHNAD',
-            style: TextStyle(
-              color: light ? Colors.white : _navy,
-              fontWeight: FontWeight.w900,
-              letterSpacing: .7,
+      Flexible(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'SHREE SHANKHNAD',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: light ? Colors.white : _navy,
+                fontWeight: FontWeight.w900,
+                letterSpacing: .7,
+              ),
             ),
-          ),
-          Text(
-            'REAL ESTATE CRM',
-            style: TextStyle(
-              color: light ? Colors.white54 : _muted,
-              fontSize: 10,
-              letterSpacing: 1.4,
+            Text(
+              'REAL ESTATE CRM',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: light ? Colors.white54 : _muted,
+                fontSize: 10,
+                letterSpacing: 1.4,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ],
   );
@@ -1123,7 +1279,7 @@ class _CrmShellState extends State<CrmShell> {
         _navigationForRole(widget.user['role']?.toString() ?? 'agent');
     final sidebarWidth = agentPortal
         ? (_agentSidebarCollapsed && !compact ? 76.0 : 286.0)
-        : 320.0;
+        : 250.0;
     return Scaffold(
       backgroundColor: agentPortal
           ? const Color(0xFFF4F6F9)
@@ -1441,16 +1597,16 @@ class _CrmShellState extends State<CrmShell> {
       ],
     ),
     'Administration' => _WorkspacePage(
-      tabs: const [
+      tabs: [
         _WorkspaceTab(
           'Users & rights',
           Icons.admin_panel_settings_rounded,
-          AccessControlPage(),
+          UserRightsPage(api: widget.api),
         ),
         _WorkspaceTab(
           'Security',
           Icons.password_rounded,
-          SecuritySettingsPage(),
+          ChangePasswordPage(api: widget.api),
         ),
       ],
     ),
@@ -1648,7 +1804,7 @@ class _SideNavState extends State<_SideNav> {
     final agentPortal = widget.user['role']?.toString() == 'agent';
     if (agentPortal) return _agentNavigation(context);
     return Container(
-      color: _navy,
+      color: _legacySidebar,
       child: SafeArea(
         child: Column(
           children: [
@@ -1742,15 +1898,7 @@ class _SideNavState extends State<_SideNav> {
                   ? MainAxisAlignment.center
                   : MainAxisAlignment.start,
               children: [
-                const CircleAvatar(
-                  radius: 22,
-                  backgroundColor: Colors.white,
-                  child: Icon(
-                    Icons.temple_hindu_rounded,
-                    color: Color(0xFFE25822),
-                    size: 27,
-                  ),
-                ),
+                const CrmBrandLogo(size: 44),
                 if (!widget.collapsed) ...[
                   const SizedBox(width: 12),
                   const Expanded(
@@ -1758,8 +1906,8 @@ class _SideNavState extends State<_SideNav> {
                       'Shree Shankhnad',
                       style: TextStyle(
                         color: Color(0xFFF2F2F2),
-                        fontSize: 20,
-                        fontWeight: FontWeight.w300,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -1911,8 +2059,8 @@ class _SideNavState extends State<_SideNav> {
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 4),
       child: Material(
-        color: active ? Colors.white.withValues(alpha: .1) : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: active ? _legacyActive : Colors.transparent,
+        borderRadius: BorderRadius.circular(4),
         child: ListTile(
           dense: true,
           shape: RoundedRectangleBorder(
@@ -1921,7 +2069,7 @@ class _SideNavState extends State<_SideNav> {
           leading: Icon(
             _sectionIcon(section),
             size: 20,
-            color: active ? _gold : Colors.white70,
+            color: active ? Colors.white : Colors.white70,
           ),
           title: Text(
             _humanize(section.toLowerCase()),
@@ -1956,17 +2104,15 @@ class _SideNavState extends State<_SideNav> {
     return Padding(
       padding: EdgeInsets.only(left: child ? 10 : 0, bottom: 4),
       child: Material(
-        color: active ? Colors.white.withValues(alpha: .1) : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: active ? _legacyActive : Colors.transparent,
+        borderRadius: BorderRadius.circular(4),
         child: ListTile(
           dense: true,
           minLeadingWidth: 22,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
           leading: Icon(
             child ? Icons.circle_outlined : item.icon,
-            color: active ? _gold : Colors.white54,
+            color: active ? Colors.white : Colors.white54,
             size: child ? 17 : 21,
           ),
           title: Text(
@@ -1977,16 +2123,6 @@ class _SideNavState extends State<_SideNav> {
               fontSize: 13,
             ),
           ),
-          trailing: active
-              ? Container(
-                  width: 3,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: _gold,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                )
-              : null,
           onTap: () {
             widget.onSelected(index);
             final scaffold = Scaffold.maybeOf(context);
@@ -2110,7 +2246,15 @@ class LiveDashboardPage extends StatefulWidget {
 class _LiveDashboardPageState extends State<LiveDashboardPage> {
   late Future<Map<String, dynamic>> _request = widget.api.get('dashboard');
 
-  void _refresh() => setState(() => _request = widget.api.get('dashboard'));
+  Future<void> _refresh() async {
+    final request = widget.api.get('dashboard', forceRefresh: true);
+    setState(() => _request = request);
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder renders the request error and keeps the retry control visible.
+    }
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
@@ -2315,10 +2459,23 @@ class _InventoryChip extends StatelessWidget {
 }
 
 String _formatMoney(Object? value) {
-  final number = num.tryParse(value?.toString() ?? '') ?? 0;
-  if (number >= 10000000) return '₹${(number / 10000000).toStringAsFixed(2)}Cr';
-  if (number >= 100000) return '₹${(number / 100000).toStringAsFixed(2)}L';
-  if (number >= 1000) return '₹${(number / 1000).toStringAsFixed(1)}K';
+  final raw = (value?.toString() ?? '')
+      .replaceAll('₹', '')
+      .replaceAll(',', '')
+      .trim();
+  final parenthesized = raw.startsWith('(') && raw.endsWith(')');
+  final parsed =
+      num.tryParse(parenthesized ? raw.substring(1, raw.length - 1) : raw) ?? 0;
+  final number = parenthesized ? -parsed.abs() : parsed;
+  if (number.abs() >= 10000000) {
+    return '₹${(number / 10000000).toStringAsFixed(2)}Cr';
+  }
+  if (number.abs() >= 100000) {
+    return '₹${(number / 100000).toStringAsFixed(2)}L';
+  }
+  if (number.abs() >= 1000) {
+    return '₹${(number / 1000).toStringAsFixed(1)}K';
+  }
   return '₹${number.toStringAsFixed(0)}';
 }
 
@@ -2534,49 +2691,12 @@ class _ResponsiveGrid extends StatelessWidget {
   );
 }
 
-class _Shimmer extends StatefulWidget {
+class _Shimmer extends StatelessWidget {
   const _Shimmer({required this.child});
   final Widget child;
 
   @override
-  State<_Shimmer> createState() => _ShimmerState();
-}
-
-class _ShimmerState extends State<_Shimmer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1300),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _controller,
-    child: widget.child,
-    builder: (context, child) => ShaderMask(
-      blendMode: BlendMode.srcATop,
-      shaderCallback: (bounds) {
-        final travel = (_controller.value * 3) - 1.5;
-        return LinearGradient(
-          begin: Alignment(travel - 1, 0),
-          end: Alignment(travel + 1, 0),
-          colors: const [
-            Color(0xFFE4E7EC),
-            Color(0xFFF9FAFB),
-            Color(0xFFE4E7EC),
-          ],
-          stops: const [.2, .5, .8],
-        ).createShader(bounds);
-      },
-      child: child,
-    ),
-  );
+  Widget build(BuildContext context) => CrmShimmer(child: child);
 }
 
 class _ShimmerBox extends StatelessWidget {
@@ -3083,6 +3203,7 @@ class _ModulePageState extends State<ModulePage> {
   bool _loading = false;
   String? _loadError;
   int _page = 1;
+  int _pageSize = 20;
   int _pages = 1;
   int _total = 0;
 
@@ -3100,7 +3221,7 @@ class _ModulePageState extends State<ModulePage> {
     if (oldWidget.resource != widget.resource) _load();
   }
 
-  Future<void> _load({int? page}) async {
+  Future<void> _load({int? page, bool forceRefresh = false}) async {
     final requestedPage = page ?? _page;
     setState(() {
       _loading = true;
@@ -3112,7 +3233,8 @@ class _ModulePageState extends State<ModulePage> {
         query: _query,
         status: _statusFilter,
         page: requestedPage,
-        limit: 50,
+        limit: _pageSize,
+        forceRefresh: forceRefresh,
       );
       if (!mounted) return;
       setState(() {
@@ -3212,7 +3334,9 @@ class _ModulePageState extends State<ModulePage> {
                   ),
                   const SizedBox(width: 8),
                   IconButton.filledTonal(
-                    onPressed: _loading ? null : _load,
+                    onPressed: _loading
+                        ? null
+                        : () => _load(forceRefresh: true),
                     tooltip: 'Refresh',
                     icon: _loading
                         ? const _Shimmer(
@@ -3249,30 +3373,18 @@ class _ModulePageState extends State<ModulePage> {
                   onAction: _handleAction,
                 ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Text(
-                    'Showing ${visible.length} of $_total records',
-                    style: const TextStyle(color: _muted, fontSize: 12),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: _loading || _page <= 1
-                        ? null
-                        : () => _load(page: _page - 1),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  Text(
-                    'Page $_page of $_pages',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  IconButton(
-                    onPressed: _loading || _page >= _pages
-                        ? null
-                        : () => _load(page: _page + 1),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                ],
+              CrmPaginationBar(
+                page: _page,
+                pages: _pages,
+                total: _total,
+                pageSize: _pageSize,
+                visibleCount: visible.length,
+                loading: _loading,
+                onPageChanged: (page) => _load(page: page),
+                onPageSizeChanged: (size) {
+                  setState(() => _pageSize = size);
+                  _load(page: 1);
+                },
               ),
             ],
           ),
@@ -3293,17 +3405,17 @@ class _ModulePageState extends State<ModulePage> {
     );
     if (values == null || !mounted) return;
     try {
-      Map<String, dynamic> record = values;
       if (widget.api.token != null) {
-        final response = await widget.api.create(widget.resource, values);
-        record = Map<String, dynamic>.from(response['data'] as Map);
+        await widget.api.create(widget.resource, values);
+        await _load(page: 1, forceRefresh: true);
+      } else {
+        setState(
+          () => _rows.insert(0, {
+            ...values,
+            'status': values['status'] ?? 'Active',
+          }),
+        );
       }
-      setState(
-        () => _rows.insert(0, {
-          ...record,
-          'status': record['status'] ?? 'Active',
-        }),
-      );
       _notify('${widget.addLabel} saved successfully.');
     } catch (error) {
       _notify(error.toString(), error: true);
@@ -3311,6 +3423,23 @@ class _ModulePageState extends State<ModulePage> {
   }
 
   Future<void> _handleAction(String action, Map<String, dynamic> record) async {
+    if (action == 'download-document') {
+      final id = record['id']?.toString();
+      if (id == null || id.isEmpty) {
+        _notify('This booking does not have an API ID.', error: true);
+        return;
+      }
+      try {
+        await widget.api.downloadBookingDocument(
+          id,
+          fileName: record['dastavejFileName']?.toString(),
+        );
+        if (mounted) _notify('Dastavej file downloaded.');
+      } catch (error) {
+        if (mounted) _notify(error.toString(), error: true);
+      }
+      return;
+    }
     if (action == 'history') {
       _notify('Audit history is retained by the API for this record.');
       return;
@@ -3493,6 +3622,41 @@ class _EntryDialogState extends State<EntryDialog> {
             ? null
             : (value) => _controllers[field.keyName]!.text = value ?? '',
       );
+    }
+    final lookupResource = crmLookupResourceForField(field.keyName);
+    if (lookupResource != null) {
+      CrmState? crmState;
+      try {
+        crmState = context.read<CrmState>();
+      } catch (_) {
+        crmState = null;
+      }
+      final api = crmState?.api;
+      if (api != null && api.token != null) {
+        return CrmLookupField(
+          api: api,
+          resource: lookupResource,
+          controller: _controllers[field.keyName]!,
+          label: label,
+          hint: field.hint,
+          helperText: field.helperText,
+          readOnly: widget.previewOnly || field.readOnly,
+          projectIdFilter: lookupResource == 'plots'
+              ? () => _controllers['projectId']?.text
+              : null,
+          onResolved: (record) {
+            if (!mounted) return;
+            applyCrmLookupAutofill(
+              fieldKey: field.keyName,
+              resource: lookupResource,
+              record: record,
+              controllers: _controllers,
+            );
+            _applyLegacyCalculations();
+            setState(() {});
+          },
+        );
+      }
     }
     return TextField(
       controller: _controllers[field.keyName],
@@ -3683,73 +3847,87 @@ class DataTableWidget extends StatelessWidget {
   final Map<String, String> columns;
   final void Function(String action, Map<String, dynamic> row)? onAction;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minWidth: constraints.maxWidth),
-        child: DataTable(
-          headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
-          headingTextStyle: const TextStyle(
-            color: _muted,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: .35,
-          ),
-          dataTextStyle: const TextStyle(color: _ink, fontSize: 12),
-          dividerThickness: .7,
+  Widget build(BuildContext context) => CrmScrollableTable(
+    maxHeight: math.max(360, MediaQuery.sizeOf(context).height - 290),
+    child: DataTable(
+      headingRowColor: WidgetStateProperty.all(const Color(0xFFF2F4F7)),
+      headingTextStyle: const TextStyle(
+        color: _ink,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: .25,
+      ),
+      dataTextStyle: const TextStyle(
+        color: _ink,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      headingRowHeight: 40,
+      dataRowMinHeight: 36,
+      dataRowMaxHeight: 48,
+      horizontalMargin: 10,
+      columnSpacing: 16,
+      dividerThickness: .7,
           columns: [
             ...columns.values.map(
               (label) => DataColumn(label: Text(label.toUpperCase())),
             ),
             const DataColumn(label: Text('')),
           ],
-          rows: rows
-              .map(
-                (row) => DataRow(
-                  cells: [
-                    ...columns.keys.map((key) {
-                      final text = row[key]?.toString() ?? '—';
-                      return DataCell(
-                        key == 'status' || key == 'kyc' || key == 'stage'
-                            ? _StatusBadge(text)
-                            : Text(
-                                text,
-                                style: TextStyle(
-                                  fontWeight:
-                                      key == columns.keys.first || key == 'name'
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                      );
-                    }),
-                    DataCell(
-                      PopupMenuButton<String>(
-                        icon: const Icon(Icons.more_horiz_rounded, size: 19),
-                        onSelected: (action) => onAction?.call(action, row),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'view',
-                            child: Text('View details'),
+          rows: rows.asMap().entries.map((entry) {
+            final row = entry.value;
+            return DataRow(
+              color: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return const Color(0xFFDDEBFF);
+                }
+                return entry.key.isOdd ? const Color(0xFFF8F9FA) : Colors.white;
+              }),
+              cells: [
+                ...columns.keys.map((key) {
+                  final text = row[key]?.toString() ?? '—';
+                  return DataCell(
+                    key == 'status' || key == 'kyc' || key == 'stage'
+                        ? _StatusBadge(text)
+                        : Text(
+                            text,
+                            style: TextStyle(
+                              fontWeight:
+                                  key == columns.keys.first || key == 'name'
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
                           ),
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Edit record'),
-                          ),
-                          PopupMenuItem(
-                            value: 'history',
-                            child: Text('Audit history'),
-                          ),
-                        ],
+                  );
+                }),
+                DataCell(
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_horiz_rounded, size: 19),
+                    onSelected: (action) => onAction?.call(action, row),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'view',
+                        child: Text('View details'),
                       ),
-                    ),
-                  ],
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit record'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'history',
+                        child: Text('Audit history'),
+                      ),
+                      if (row['dastavejFileId']?.toString().isNotEmpty == true)
+                        const PopupMenuItem(
+                          value: 'download-document',
+                          child: Text('Download Dastavej'),
+                        ),
+                    ],
+                  ),
                 ),
-              )
-              .toList(),
-        ),
-      ),
+              ],
+            );
+          }).toList(),
     ),
   );
 }
@@ -3783,8 +3961,8 @@ class _WorkspacePageState extends State<_WorkspacePage> {
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: _line)),
           ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          child: CrmHorizontalScroll(
+            bottomPadding: 8,
             child: Row(
               children: [
                 for (var index = 0; index < widget.tabs.length; index++) ...[
@@ -4975,7 +5153,7 @@ class TransactionWorkspacePage extends StatefulWidget {
 }
 
 class _TransactionWorkspacePageState extends State<TransactionWorkspacePage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   final _search = TextEditingController();
   late _TransactionScreenSpec _spec;
   ApiPage? _result;
@@ -5040,23 +5218,32 @@ class _TransactionWorkspacePageState extends State<TransactionWorkspacePage> {
     }
   }
 
-  Future<void> _openForm([Map<String, dynamic>? record]) async {
+  Future<void> _openForm([
+    Map<String, dynamic>? record,
+    bool previewOnly = false,
+  ]) async {
     final today = DateTime.now().toIso8601String().substring(0, 10);
     final initialValues = <String, dynamic>{
       for (final field in _spec.fields)
         if (field.resolvedType == EntryFieldType.date) field.keyName: today,
       ...?record,
     };
+    final editing = record != null && !previewOnly;
     final values = await showDialog<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
       builder: (context) => EntryDialog(
-        title: _spec.actionLabel,
+        title: previewOnly
+            ? '${_spec.name} details'
+            : editing
+            ? 'Edit ${_spec.name}'
+            : _spec.actionLabel,
         fields: _spec.fields,
         initialValues: initialValues,
+        previewOnly: previewOnly,
       ),
     );
-    if (values == null || !mounted) return;
+    if (values == null || previewOnly || !mounted) return;
     if (widget.api.readOnly) {
       _notify(
         'Form validated. The connected production database is read only, so no data was changed.',
@@ -5066,17 +5253,26 @@ class _TransactionWorkspacePageState extends State<TransactionWorkspacePage> {
     try {
       final workflowKey = _transactionWorkflowKey(_spec.name);
       final resource = _spec.saveResource;
-      if (workflowKey != null) {
+      final existingId = record?['id']?.toString();
+      if (editing &&
+          workflowKey == null &&
+          resource != null &&
+          existingId != null &&
+          existingId.isNotEmpty) {
+        await widget.api.update(resource, existingId, values);
+        _notify('${_spec.name} updated successfully.');
+      } else if (workflowKey != null) {
         await widget.api.create('workflows/$workflowKey', values);
+        _notify('${_spec.actionLabel} saved successfully.');
       } else if (resource != null) {
         await widget.api.create(resource, values);
+        _notify('${_spec.actionLabel} saved successfully.');
       } else {
         throw const ApiException(
           'This transaction does not have a write mapping.',
         );
       }
-      _notify('${_spec.actionLabel} saved successfully.');
-      await _load(forceRefresh: true);
+      await _load(page: editing ? (_result?.page ?? 1) : 1, forceRefresh: true);
     } catch (error) {
       _notify(error.toString(), error: true);
     }
@@ -5232,8 +5428,8 @@ class _TransactionWorkspacePageState extends State<TransactionWorkspacePage> {
                     rows: rows,
                     columns: _spec.columns,
                     onAction: (action, row) {
-                      if (action == 'view') _openForm(row);
-                      if (action == 'edit') _openForm(row);
+                      if (action == 'view') _openForm(row, true);
+                      if (action == 'edit') _openForm(row, false);
                       if (action == 'history') {
                         _notify(
                           'Audit history remains available for this transaction.',
@@ -5241,33 +5437,18 @@ class _TransactionWorkspacePageState extends State<TransactionWorkspacePage> {
                       }
                     },
                   ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Text(
-                      'Showing ${rows.length} of ${result?.total ?? 0} live records',
-                      style: const TextStyle(color: _muted, fontSize: 12),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: _loading || (result?.page ?? 1) <= 1
-                          ? null
-                          : () => _load(page: result!.page - 1),
-                      icon: const Icon(Icons.chevron_left_rounded),
-                    ),
-                    Text(
-                      'Page ${result?.page ?? 1} of ${result?.pages ?? 1}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    IconButton(
-                      onPressed:
-                          _loading ||
-                              (result?.page ?? 1) >= (result?.pages ?? 1)
-                          ? null
-                          : () => _load(page: result!.page + 1),
-                      icon: const Icon(Icons.chevron_right_rounded),
-                    ),
-                  ],
+                CrmPaginationBar(
+                  page: result?.page ?? 1,
+                  pages: result?.pages ?? 1,
+                  total: result?.total ?? 0,
+                  pageSize: _pageSize,
+                  visibleCount: rows.length,
+                  loading: _loading,
+                  onPageChanged: (page) => _load(page: page),
+                  onPageSizeChanged: (size) {
+                    setState(() => _pageSize = size);
+                    _load(page: 1);
+                  },
                 ),
               ],
             ),
@@ -5596,8 +5777,8 @@ class _LiveTeamPreviewState extends State<_LiveTeamPreview> {
               else if (lineage.isEmpty)
                 const Text('No sponsor lineage is available for this role.')
               else
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                CrmHorizontalScroll(
+                  bottomPadding: 8,
                   child: Row(
                     children: [
                       for (var index = 0; index < lineage.length; index++) ...[
@@ -5694,7 +5875,7 @@ class LiveCommissionPage extends StatefulWidget {
 }
 
 class _LiveCommissionPageState extends State<LiveCommissionPage> {
-  static const _pageSize = 25;
+  int _pageSize = 20;
   int _page = 1;
   late Future<List<Object>> _request = _load();
 
@@ -5819,31 +6000,19 @@ class _LiveCommissionPageState extends State<LiveCommissionPage> {
                       'status': 'Status',
                     },
                   ),
-                  if (commissionPage.pages > 1) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Text(
-                          '${commissionPage.total} records · Page ${commissionPage.page} of ${commissionPage.pages}',
-                          style: const TextStyle(color: _muted),
-                        ),
-                        const Spacer(),
-                        IconButton.outlined(
-                          onPressed: commissionPage.page > 1
-                              ? () => _refresh(page: commissionPage.page - 1)
-                              : null,
-                          icon: const Icon(Icons.chevron_left_rounded),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.outlined(
-                          onPressed: commissionPage.page < commissionPage.pages
-                              ? () => _refresh(page: commissionPage.page + 1)
-                              : null,
-                          icon: const Icon(Icons.chevron_right_rounded),
-                        ),
-                      ],
-                    ),
-                  ],
+                  CrmPaginationBar(
+                    page: commissionPage.page,
+                    pages: commissionPage.pages,
+                    total: commissionPage.total,
+                    pageSize: _pageSize,
+                    visibleCount: commissions.length,
+                    onPageChanged: (page) => _refresh(page: page),
+                    onPageSizeChanged: (size) => setState(() {
+                      _pageSize = size;
+                      _page = 1;
+                      _request = _load();
+                    }),
+                  ),
                 ],
               ),
             ),
@@ -6290,10 +6459,15 @@ class AccessControlPage extends StatelessWidget {
       Card(
         child: Padding(
           padding: const EdgeInsets.all(18),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          child: CrmHorizontalScroll(
+            expandToMinWidth: true,
             child: DataTable(
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
+              headingRowColor: WidgetStateProperty.all(const Color(0xFFF2F4F7)),
+              headingRowHeight: 40,
+              dataRowMinHeight: 36,
+              dataRowMaxHeight: 48,
+              horizontalMargin: 10,
+              columnSpacing: 16,
               columns: [
                 const DataColumn(label: Text('MODULE')),
                 ...roles.map(
